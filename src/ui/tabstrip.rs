@@ -1,7 +1,7 @@
 //! Fila superior: pestaña e interruptor de Chrust Shield.
 
 use super::widgets::{favicon_tile, paint_spinner, shield_pill, truncate_title};
-use super::Actions;
+use super::{window, Actions};
 use crate::app::ChrustApp;
 use crate::style::*;
 use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense};
@@ -33,11 +33,12 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
         .exact_height(36.0)
         .frame(egui::Frame::none().fill(TAB_BAR).inner_margin(Margin {
             left: 12.0,
-            right: 12.0,
+            right: 6.0,
             top: 6.0,
             bottom: 0.0,
         }))
         .show(ctx, |ui| {
+            window::drag_area(ui, 36.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -94,8 +95,11 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
                         });
                     });
 
-                // Lado derecho: versión + interruptor de Chrust Shield
+                // Lado derecho: botones de ventana, versión e interruptor de Chrust Shield
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    window::caption_buttons(ui);
+                    ui.add_space(8.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(
                         RichText::new("v0.1")

@@ -284,6 +284,7 @@ impl eframe::App for ChrustApp {
         ui::dividers(ctx, toolbar_rect, status_rect);
         let content_rect = ui::content::show(self, ctx);
         self.sync_webview(ctx, frame, content_rect);
+        ui::window::resize_edges(ctx);
 
         let Actions {
             navigate_to,

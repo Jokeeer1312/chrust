@@ -5,6 +5,7 @@ pub(crate) mod status;
 pub(crate) mod tabstrip;
 pub(crate) mod toolbar;
 pub(crate) mod widgets;
+pub(crate) mod window;
 
 use crate::style::BORDER;
 use eframe::egui::{self, Stroke};

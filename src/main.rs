@@ -25,7 +25,9 @@ fn main() -> eframe::Result<()> {
             .with_title("Chrust Browser")
             .with_icon(Arc::new(app_icon()))
             .with_inner_size([1180.0, 720.0])
-            .with_min_inner_size([860.0, 520.0]),
+            .with_min_inner_size([860.0, 520.0])
+            // Sin la barra de título de Windows: los botones los pinta `ui/window.rs`.
+            .with_decorations(false),
         centered: true,
         persist_window: false,
         ..Default::default()

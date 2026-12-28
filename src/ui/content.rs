@@ -1,5 +1,6 @@
 //! Área central: la ocupa el WebView2; aquí solo se pinta la carga o el error.
 
+use super::window::{is_maximized, RESIZE_MARGIN};
 use crate::app::ChrustApp;
 use crate::style::*;
 use eframe::egui::{self, RichText};
@@ -11,6 +12,10 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
             .frame(egui::Frame::none().fill(BG))
             .show(ctx, |ui| {
                 content_rect = ui.available_rect_before_wrap();
+            // Sin maximizar, los lados quedan libres para redimensionar.
+            if !is_maximized(ctx) {
+                content_rect = content_rect.shrink2(egui::vec2(RESIZE_MARGIN, 0.0));
+            }
 
                 if let Some(err) = &app.webview_error {
                     ui.add_space(70.0);
