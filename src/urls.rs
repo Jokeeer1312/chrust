@@ -21,6 +21,34 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
+/// Una dirección para leerla en una lista: sin `https://www.`, sin la barra
+/// final y con las tildes en su sitio en vez de `%C3%B3`.
+pub(crate) fn readable_url(url: &str) -> String {
+    let short = url
+        .trim_start_matches("https://")
+        .trim_start_matches("www.")
+        .trim_end_matches('/');
+    let bytes = short.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = short.get(index + 1..index + 3);
+        let code = hex.and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match code {
+            // Solo lo que no es ASCII: un `%2F` o un `%20` cambiarían el sentido.
+            Some(code) if bytes[index] == b'%' && code >= 0x80 => {
+                out.push(code);
+                index += 3;
+            }
+            _ => {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| short.to_string())
+}
+
 pub(crate) fn path_to_file_url(path: &Path) -> String {
     let normalized = path.to_string_lossy().replace('\\', "/");
     let mut url = String::from("file:///");
@@ -103,6 +131,19 @@ mod tests {
             normalize_url("example.com", SearchEngine::Bing),
             "https://example.com"
         );
+    }
+
+    #[test]
+    fn direcciones_legibles() {
+        assert_eq!(
+            readable_url("https://es.wikipedia.org/wiki/Programaci%C3%B3n"),
+            "es.wikipedia.org/wiki/Programación"
+        );
+        assert_eq!(readable_url("https://www.a.example/"), "a.example");
+        assert_eq!(readable_url("https://a.example/x%20y%2Fz"), "a.example/x%20y%2Fz");
+        // Cortada o inválida: tal cual.
+        assert_eq!(readable_url("https://a.example/%C3"), "a.example/%C3");
+        assert_eq!(readable_url("https://a.example/ñ%"), "a.example/ñ%");
     }
 
     #[test]

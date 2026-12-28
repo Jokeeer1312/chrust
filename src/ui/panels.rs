@@ -10,6 +10,7 @@ use crate::data::{matches, DownloadState};
 use crate::pages_internal::Page;
 use crate::style::*;
 use crate::system::{day_title, local_date, local_time, now, open_file, show_in_folder};
+use crate::urls::readable_url;
 use eframe::egui::{self, FontId, Rect, Rounding};
 
 /// Filas que se pintan a la vez; con la búsqueda se llega al resto.
@@ -32,7 +33,7 @@ fn library(
             }
         }
         nav_divider(ui);
-        clear = nav_item(ui, ICON_DELETE, "Borrar datos de navegación", false);
+        clear = nav_item(ui, ICON_DELETE, "Borrar datos", false);
     };
     frame(ui, current.title(), nav, |ui| content(app, ui, actions));
     if chosen.is_some() {
@@ -59,18 +60,15 @@ fn web_line(app: &ChrustApp, ui: &egui::Ui, area: Rect, title: &str, url: &str) 
         egui::vec2(16.0, 16.0),
     );
     paint_favicon(ui, &app.icons, url, icon);
-    let short = url
-        .trim_start_matches("https://")
-        .trim_start_matches("www.")
-        .trim_end_matches('/');
-    let title = if title.is_empty() { short } else { title };
+    let short = readable_url(url);
+    let title = if title.is_empty() { &short } else { title };
     let left = area.left_center() + egui::vec2(28.0, 0.0);
     let room = area.right() - left.x;
     let font = FontId::proportional(13.5);
     let end = text_line(ui, left, title, font, pal().text, room * 0.66);
     let detail = egui::pos2(end + 10.0, left.y);
     let font = FontId::proportional(12.0);
-    text_line(ui, detail, short, font, pal().muted, area.right() - detail.x);
+    text_line(ui, detail, &short, font, pal().muted, area.right() - detail.x);
 }
 
 fn web_clicks(ui: &egui::Ui, response: &egui::Response, url: &str, actions: &mut Actions) {

@@ -66,7 +66,7 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-         align-items: center; gap: 30px; padding: 15vh 24px 40px;
+         align-items: center; gap: 30px; padding: 15vh 24px 20px;
          background: var(--bg); color: var(--text);
          font-family: "Segoe UI", system-ui, sans-serif; }
   .brand { display: flex; align-items: center; gap: 14px; font-size: 34px;
@@ -97,7 +97,7 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
   #aviso { position: fixed; left: 24px; bottom: 20px; padding: 11px 8px 11px 18px; font-size: 13px;
            border: 1px solid var(--border); border-radius: 22px; background: var(--field); }
   #aviso button { color: var(--accent); font-weight: 600; padding: 2px 10px; }
-  #personalizar { position: fixed; right: 24px; bottom: 20px; padding: 9px 16px; font-size: 13px;
+  #personalizar { margin-top: auto; align-self: flex-end; padding: 9px 16px; font-size: 13px;
                   border-radius: 20px; }
   #personalizar:hover { background: var(--field); color: var(--text); }
   nav img { width: 24px; height: 24px; object-fit: contain; }

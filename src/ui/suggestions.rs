@@ -5,7 +5,7 @@ use super::widgets::{icon_text, paint_favicon, text_line};
 use super::Actions;
 use crate::app::ChrustApp;
 use crate::style::*;
-use crate::urls::normalize_url;
+use crate::urls::{normalize_url, readable_url};
 use eframe::egui::{self, FontId, Margin, Rect, Response, Rounding, Sense, Stroke};
 
 const ROW_HEIGHT: f32 = 34.0;
@@ -47,17 +47,13 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
 
             for (index, suggestion) in app.suggestions.iter().enumerate() {
                 let selected = app.selected_suggestion == Some(index);
-                let url = suggestion
-                    .url
-                    .trim_start_matches("https://")
-                    .trim_start_matches("www.")
-                    .trim_end_matches('/');
+                let url = readable_url(&suggestion.url);
                 let title = if suggestion.title.is_empty() {
-                    url
+                    &url
                 } else {
                     &suggestion.title
                 };
-                let response = row(ui, columns, selected, title, url, |ui, rect| {
+                let response = row(ui, columns, selected, title, &url, |ui, rect| {
                     paint_favicon(ui, &app.icons, &suggestion.url, rect);
                 });
                 if suggestion.bookmarked {

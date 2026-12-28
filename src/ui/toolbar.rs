@@ -163,7 +163,7 @@ fn address_bar(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions, wi
     let enter = left && child.input(|i| i.key_pressed(egui::Key::Enter));
     let escape = left && child.input(|i| i.key_pressed(egui::Key::Escape));
 
-    if app.current_site().is_some() {
+    if app.current_site().is_some() && !app.address_dirty {
         star_button(app, &mut child, actions);
     }
 

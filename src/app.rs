@@ -506,6 +506,7 @@ impl ChrustApp {
     pub(crate) fn open_page(&mut self, page: Page) {
         self.focus_chrome();
         self.close_suggestions();
+        self.column = None;
         self.page = Some(page);
         self.focus_page = false;
         self.filter.clear();

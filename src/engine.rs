@@ -731,10 +731,11 @@ mod tests {
     fn solo_manda_la_pagina_de_inicio() {
         const START: &str = "file:///C:/Users/yo/ChrustBrowser/start.html";
         let hide = "chrust-inicio:quitar:a.example";
+        let with_hash = format!("{START}#x");
         let from = |source, message| StartRequest::from_message(source, START, message);
         let expected = Some(StartRequest::Hide("a.example".to_string()));
         assert_eq!(from(START, hide), expected);
-        assert_eq!(from(&format!("{START}#x"), hide), expected);
+        assert_eq!(from(&with_hash, hide), expected);
         assert_eq!(from(START, "chrust-inicio:deshacer"), Some(StartRequest::Undo));
         assert_eq!(from(START, "otra cosa"), None);
         assert_eq!(from(START, "chrust-inicio:quitar:"), None);
