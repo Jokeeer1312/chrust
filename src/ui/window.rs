@@ -58,13 +58,17 @@ fn caption_button(ui: &mut egui::Ui, kind: Caption, maximized: bool, tooltip: &s
     if hovered {
         let fill = match kind {
             Caption::Close => Color32::from_rgb(232, 17, 35),
-            _ => SURFACE_HOVER,
+            _ => pal().hover,
         };
         ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
     }
 
     // Se dibujan a mano para no depender de la fuente de iconos.
-    let stroke = Stroke::new(1.0_f32, if hovered { Color32::WHITE } else { TEXT });
+    let stroke = Stroke::new(1.0_f32, if hovered && matches!(kind, Caption::Close) {
+        Color32::WHITE
+    } else {
+        pal().text
+    });
     let c = rect.center();
     let p = ui.painter();
     match kind {

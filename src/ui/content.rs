@@ -11,7 +11,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
     // ---------- Área de la página (la ocupa el WebView2 nativo) ----------
     let mut content_rect = egui::Rect::NOTHING;
     egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(BG))
+            .frame(egui::Frame::none().fill(pal().bg))
             .show(ctx, |ui| {
                 content_rect = ui.available_rect_before_wrap();
             // Sin maximizar, los lados quedan libres para redimensionar.
@@ -32,14 +32,14 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                         ui.label(
                             RichText::new("No se pudo iniciar el motor de páginas web")
                                 .font(bold_font(24.0))
-                                .color(ACCENT_SOFT),
+                                .color(pal().accent),
                         );
                         ui.add_space(14.0);
                         ui.label(
                             RichText::new(
                                 "Chrust necesita Microsoft Edge WebView2 Runtime (incluido en Windows 10/11 actualizados).",
                             )
-                            .color(TEXT)
+                            .color(pal().text)
                             .size(15.0),
                         );
                         ui.add_space(8.0);
@@ -47,14 +47,14 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                             RichText::new(
                                 "Instálalo desde: https://developer.microsoft.com/microsoft-edge/webview2/",
                             )
-                            .color(ACCENT_SOFT)
+                            .color(pal().accent)
                             .size(14.0),
                         );
                         ui.add_space(18.0);
                         ui.label(
                             RichText::new(format!("Detalle técnico: {err}"))
                                 .monospace()
-                                .color(MUTED)
+                                .color(pal().muted)
                                 .size(12.5),
                         );
                     });

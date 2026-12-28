@@ -35,6 +35,27 @@ impl SearchEngine {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Appearance {
+    /// El que tenga Windows.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub(crate) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::System => "Como Windows",
+            Self::Light => "Claro",
+            Self::Dark => "Oscuro",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Settings {
@@ -48,6 +69,7 @@ pub(crate) struct Settings {
     pub(crate) download_folder: String,
     pub(crate) save_passwords: bool,
     pub(crate) autofill: bool,
+    pub(crate) appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -60,6 +82,7 @@ impl Default for Settings {
             download_folder: String::new(),
             save_passwords: true,
             autofill: true,
+            appearance: Appearance::default(),
         }
     }
 }

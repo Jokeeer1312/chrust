@@ -3,7 +3,8 @@
 
 use super::Actions;
 use crate::app::ChrustApp;
-use crate::settings::SearchEngine;
+use crate::settings::{Appearance, SearchEngine};
+use crate::VERSION;
 use crate::style::*;
 use crate::system;
 use eframe::egui::{self, RichText, Rounding};
@@ -18,6 +19,14 @@ const RANGES: [(Option<u64>, &str); 4] = [
 pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
     let mut settings = app.settings.clone();
     super::panels::frame(ui, "Ajustes", |ui| {
+        section(ui, "Apariencia", |ui| {
+            ui.horizontal(|ui| {
+                for appearance in Appearance::ALL {
+                    ui.radio_value(&mut settings.appearance, appearance, appearance.name());
+                }
+            });
+        });
+
         section(ui, "Buscador", |ui| {
             for engine in SearchEngine::ALL {
                 ui.radio_value(&mut settings.search_engine, engine, engine.name());
@@ -42,7 +51,7 @@ pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions
             } else {
                 &settings.download_folder
             };
-            ui.label(RichText::new(folder).color(MUTED));
+            ui.label(RichText::new(folder).color(pal().muted));
             ui.horizontal(|ui| {
                 let idle = app.folder_picker.is_none();
                 let pick = egui::Button::new("Elegir carpeta…");
@@ -66,7 +75,7 @@ pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions
                     "Las guarda WebView2 en este equipo. Se borran desde el apartado de abajo.",
                 )
                 .size(12.0)
-                .color(MUTED),
+                .color(pal().muted),
             );
         });
 
@@ -75,12 +84,21 @@ pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions
                 &mut settings.shield_enabled,
                 "Chrust Shield: bloquear anuncios y rechazar cookies",
             );
+            let stats = app.shield.rules.stats;
+            ui.label(
+                RichText::new(format!(
+                    "{} reglas de red · {} filtros cosméticos",
+                    stats.network_rules, stats.cosmetic_rules
+                ))
+                .size(12.0)
+                .color(pal().muted),
+            );
             ui.add_space(6.0);
             if settings.shield_exceptions.is_empty() {
                 ui.label(
                     RichText::new("Para desactivarlo en un sitio, pulse el escudo estando en él.")
                         .size(12.0)
-                        .color(MUTED),
+                        .color(pal().muted),
                 );
                 return;
             }
@@ -101,8 +119,13 @@ pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions
 
         section(ui, "Borrar datos de navegación", |ui| clear_data(app, ui));
 
+        ui.label(
+            RichText::new(format!("Chrust {VERSION}"))
+                .size(12.0)
+                .color(pal().muted),
+        );
         if let Some(err) = &app.settings_error {
-            ui.label(RichText::new(err).color(ACCENT_SOFT));
+            ui.label(RichText::new(err).color(pal().accent));
         }
     });
 
@@ -136,7 +159,7 @@ fn clear_data(app: &mut ChrustApp, ui: &mut egui::Ui) {
     }
     if app.clear_confirm {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("No se puede deshacer.").color(ACCENT_SOFT));
+            ui.label(RichText::new("No se puede deshacer.").color(pal().accent));
             if ui.button("Sí, borrar").clicked() {
                 app.clear_confirm = false;
                 app.clear_browsing_data(app.clear_options);
@@ -159,12 +182,12 @@ fn clear_data(app: &mut ChrustApp, ui: &mut egui::Ui) {
 
 fn section(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::none()
-        .fill(PANEL_BG)
+        .fill(pal().top)
         .rounding(Rounding::same(12.0))
         .inner_margin(16.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).font(semibold_font(15.0)).color(TEXT));
+            ui.label(RichText::new(title).font(semibold_font(15.0)).color(pal().text));
             ui.add_space(6.0);
             content(ui);
         });

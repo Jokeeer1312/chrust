@@ -1,16 +1,16 @@
 //! Barra de navegación y de direcciones.
 
-use super::widgets::{nav_button, small_accent_button, star_button};
+use super::widgets::{nav_button, shield_button, star_button};
 use super::Actions;
 use crate::app::ChrustApp;
 use crate::pages_internal::Page;
 use crate::style::*;
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{
-    self, Align, Color32, FontId, Layout, Margin, RichText, Rounding, Sense, Stroke,
+    self, Align, FontId, Layout, Margin, RichText, Rounding, Sense, Stroke,
 };
 
-pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actions) -> egui::Rect {
+pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actions) {
     let is_https = app.display_url().starts_with("https://");
     // El estado de los botones se pregunta al motor en cada fotograma.
     let (can_go_back, can_go_forward) = match app.webview() {
@@ -25,7 +25,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
 
     // ---------- Fila 2: navegación + barra de direcciones ----------
     let toolbar_resp = egui::TopBottomPanel::top("toolbar")
-        .frame(egui::Frame::none().fill(PANEL_BG).inner_margin(Margin {
+        .frame(egui::Frame::none().fill(pal().top).inner_margin(Margin {
             left: 12.0,
             right: 12.0,
             top: 4.0,
@@ -56,21 +56,17 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 ) {
                     actions.reload = true;
                 }
-                if nav_button(ui, ICON_HOME, FALLBACK_HOME, "Inicio", true) {
-                    actions.go_home = true;
-                }
-
+                
                 ui.add_space(4.0);
 
                 // Barra de direcciones en forma de píldora
                 // Se reserva el hueco del botón de ajustes.
-                let field_w = (ui.available_width() - 4.0 * 38.0).max(180.0);
+                let field_w = (ui.available_width() - 3.0 * 38.0 - 14.0).max(180.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(field_w, 36.0), Sense::hover());
                 ui.painter()
-                    .rect_filled(rect, Rounding::same(13.0), ADDRESS_BG);
+                    .rect_filled(rect, Rounding::same(13.0), pal().field);
 
                 let enter_pressed;
-                let go_clicked;
                 let address_focused;
 
                 {
@@ -82,7 +78,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     );
                     child.spacing_mut().item_spacing.x = 7.0;
 
-                    let lock_color = if is_https { GREEN } else { MUTED };
+                    let lock_color = if is_https { pal().accent } else { pal().muted };
                     child.label(
                         RichText::new(icon_or(ICON_LOCK, FALLBACK_LOCK))
                             .font(icon_font_or(13.0))
@@ -90,18 +86,18 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     );
 
                     app.move_in_suggestions(child.ctx());
-                    let edit_w = (child.available_width() - 80.0).max(80.0);
+                    let edit_w = (child.available_width() - 34.0).max(80.0);
                     let response = child.add_sized(
                         [edit_w, 24.0],
                         egui::TextEdit::singleline(&mut app.address)
                             .font(FontId::proportional(15.0))
-                            .text_color(TEXT)
+                            .text_color(pal().text)
                             .hint_text(
                                 RichText::new(format!(
                                     "Busca en {} o escribe una dirección…",
                                     app.settings.search_engine.name()
                                 ))
-                                .color(MUTED.gamma_multiply(0.75)),
+                                .color(pal().muted.gamma_multiply(0.75)),
                             )
                             .frame(false),
                     );
@@ -139,9 +135,8 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     if star_button(&mut child, marked, app.current_site().is_some()) {
                         actions.toggle_bookmark = true;
                     }
-                    go_clicked = small_accent_button(&mut child, "Ir", 34.0, 26.0);
 
-                    if enter_pressed || go_clicked {
+                    if enter_pressed {
                         let target = match app.selected() {
                             Some(suggestion) => suggestion.url.clone(),
                             None => app.address.trim().to_string(),
@@ -164,17 +159,18 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     }
                 }
 
-                for (page, icon, fallback) in [
-                    (Page::Bookmarks, ICON_BOOKMARKS, FALLBACK_BOOKMARKS),
-                    (Page::History, ICON_HISTORY, FALLBACK_HISTORY),
-                    (Page::Downloads, ICON_DOWNLOAD, FALLBACK_DOWNLOAD),
-                ] {
-                    if nav_button(ui, icon, fallback, page.title(), true) {
-                        actions.open_page = Some(page);
-                    }
+                shield_button(app, ui, actions);
+                if nav_button(
+                    ui,
+                    ICON_DOWNLOAD,
+                    FALLBACK_DOWNLOAD,
+                    "Descargas (Ctrl+J)",
+                    true,
+                ) {
+                    actions.open_page = Some(Page::Downloads);
                 }
-                if nav_button(ui, ICON_SETTINGS, FALLBACK_SETTINGS, "Ajustes", true) {
-                    actions.open_page = Some(Page::Settings);
+                if nav_button(ui, ICON_MORE, FALLBACK_MORE, "Más", true) {
+                    actions.toggle_menu = true;
                 }
 
                 // Borde de la píldora (y resplandor si tiene el foco)
@@ -183,10 +179,10 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     painter.rect_stroke(
                         rect.expand(2.5),
                         Rounding::same(15.5),
-                        Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(255, 96, 128, 42)),
+                        Stroke::new(2.0_f32, pal().accent.gamma_multiply(0.2)),
                     );
                 }
-                let stroke_color = if address_focused { ACCENT } else { BORDER };
+                let stroke_color = if address_focused { pal().accent } else { pal().border };
                 painter.rect_stroke(
                     rect,
                     Rounding::same(13.0),
@@ -195,5 +191,10 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
             });
         });
 
-    toolbar_resp.response.rect
+    let rect = toolbar_resp.response.rect;
+    ctx.layer_painter(egui::LayerId::background()).hline(
+        rect.x_range(),
+        rect.bottom(),
+        Stroke::new(1.0_f32, pal().border),
+    );
 }

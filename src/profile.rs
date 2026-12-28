@@ -1,10 +1,13 @@
 //! El perfil de WebView2: descargas, contraseñas y borrado de datos. Todo con
 //! las API oficiales; Chrust no guarda ni ve ninguna contraseña.
 
+use crate::settings::Appearance;
 use webview2_com::ClearBrowsingDataCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Profile, ICoreWebView2Profile2, ICoreWebView2Settings4,
     ICoreWebView2_13, COREWEBVIEW2_BROWSING_DATA_KINDS,
+    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+    COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
     COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE,
     COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE, COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES,
     COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE,
@@ -83,6 +86,18 @@ pub(crate) fn set_download_folder(core: &ICoreWebView2, folder: &str) -> Result<
     profile(core)
         .and_then(|profile| unsafe { profile.SetDefaultDownloadFolderPath(&folder) })
         .map_err(|err| format!("carpeta de descargas: {err}"))
+}
+
+/// Las páginas (y la de inicio) siguen el mismo tema que la interfaz.
+pub(crate) fn set_color_scheme(core: &ICoreWebView2, appearance: Appearance) -> Result<(), String> {
+    let scheme = match appearance {
+        Appearance::System => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+        Appearance::Light => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        Appearance::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+    };
+    profile(core)
+        .and_then(|profile| unsafe { profile.SetPreferredColorScheme(scheme) })
+        .map_err(|err| format!("tema de las páginas: {err}"))
 }
 
 /// Guardado de contraseñas y autorrelleno de formularios.

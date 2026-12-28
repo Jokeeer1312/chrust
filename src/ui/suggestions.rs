@@ -15,7 +15,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
     let response = egui::TopBottomPanel::top("suggestions")
         .frame(
             egui::Frame::none()
-                .fill(PANEL_BG)
+                .fill(pal().top)
                 .inner_margin(Margin::symmetric(12.0, 4.0)),
         )
         .show(ctx, |ui| {
@@ -27,7 +27,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 );
                 if response.hovered() || app.selected_suggestion == Some(index) {
                     ui.painter()
-                        .rect_filled(rect, Rounding::same(8.0), SURFACE_HOVER);
+                        .rect_filled(rect, Rounding::same(8.0), pal().hover);
                 }
                 let mark = if suggestion.bookmarked { "★" } else { "" };
                 ui.painter().text(
@@ -35,7 +35,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     Align2::LEFT_CENTER,
                     mark,
                     egui::FontId::proportional(13.0),
-                    ACCENT_SOFT,
+                    pal().accent,
                 );
                 let mut text = rect;
                 text.min.x += 30.0;
@@ -45,14 +45,14 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     Align2::LEFT_CENTER,
                     super::widgets::truncate_title(&suggestion.title, 70),
                     egui::FontId::proportional(14.0),
-                    TEXT,
+                    pal().text,
                 );
                 painter.text(
                     egui::pos2(title.right() + 12.0, text.center().y),
                     Align2::LEFT_CENTER,
                     &suggestion.url,
                     egui::FontId::proportional(12.0),
-                    MUTED,
+                    pal().muted,
                 );
                 if response.clicked() {
                     actions.navigate_to = Some(suggestion.url.clone());

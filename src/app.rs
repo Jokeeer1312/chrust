@@ -8,9 +8,9 @@ use crate::profile::{self, ClearOptions};
 use crate::system;
 use crate::engine::{build_view, wry_rect, Event, Factory, ShieldRuntime};
 use crate::session::{Session, SessionTab};
-use crate::settings::Settings;
+use crate::settings::{Appearance, Settings};
 use crate::shortcuts::{self, Command};
-use crate::style::configure_style;
+use crate::style::{app_icon, configure_style, follow_theme};
 use crate::tabs::{Tab, Tabs};
 use crate::ui::{self, Actions};
 use crate::urls::{normalize_url, path_to_file_url};
@@ -80,8 +80,11 @@ pub(crate) struct ChrustApp {
     pub(crate) clear_confirm: bool,
     pub(crate) clear_status: Option<String>,
     pub(crate) folder_picker: Option<Receiver<Option<String>>>,
-    /// Aviso en la barra de estado.
+    /// Aviso en una franja bajo la barra; se quita solo.
     pub(crate) notice: Option<String>,
+    pub(crate) notice_since: Option<(String, Instant)>,
+    /// La columna de "⋯" está abierta.
+    pub(crate) menu_open: bool,
 }
 
 impl ChrustApp {
@@ -188,7 +191,11 @@ impl ChrustApp {
             clear_status: None,
             folder_picker: None,
             notice: None,
+            notice_since: None,
+            menu_open: false,
         };
+        apply_appearance(&cc.egui_ctx, app.settings.appearance);
+        follow_theme(&cc.egui_ctx);
         if app.tabs.list.is_empty() {
             app.push_home_tab();
         }
@@ -328,6 +335,7 @@ impl ChrustApp {
         let active = self.tabs.active().map(|tab| tab.id);
         if self.shown_tab != active {
             self.shown_tab = active;
+            self.menu_open = false;
             self.close_suggestions();
             self.address_dirty = false;
             self.address = self.display_url().to_string();
@@ -365,7 +373,9 @@ impl ChrustApp {
                 .iter()
                 .any(|e| matches!(e, egui::Event::WindowFocused(false)))
         });
+        // Al pulsar en la página se cierran las sugerencias y la columna.
         if lost {
+            self.menu_open = false;
             self.close_suggestions();
             if !self.address_dirty {
                 if let Some(id) = self.address_id {
@@ -461,6 +471,9 @@ impl ChrustApp {
                 }
             }
         }
+        if settings.appearance != self.settings.appearance {
+            self.apply_color_scheme(settings.appearance);
+        }
         if settings.download_folder != self.settings.download_folder {
             self.apply_download_folder(&settings.download_folder);
         }
@@ -485,6 +498,14 @@ impl ChrustApp {
             self.refresh_shield();
         }
         self.save_settings();
+    }
+
+    fn apply_color_scheme(&mut self, appearance: Appearance) {
+        if let Some(core) = self.core() {
+            if let Err(err) = profile::set_color_scheme(&core, appearance) {
+                self.notice = Some(err);
+            }
+        }
     }
 
     fn apply_download_folder(&mut self, folder: &str) {
@@ -762,6 +783,7 @@ impl ChrustApp {
         if first {
             let folder = self.settings.download_folder.clone();
             self.apply_download_folder(&folder);
+            self.apply_color_scheme(self.settings.appearance);
         }
     }
 
@@ -809,6 +831,11 @@ impl ChrustApp {
 
 impl eframe::App for ChrustApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        apply_appearance(ctx, self.settings.appearance);
+        if follow_theme(ctx) {
+            let icon = Arc::new(app_icon());
+            ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(icon)));
+        }
         self.manage_keyboard_focus(ctx);
         for command in shortcuts::take_from_egui(ctx) {
             self.run_command(command, ctx);
@@ -828,10 +855,10 @@ impl eframe::App for ChrustApp {
         // Cada zona de la ventana vive en su fichero dentro de `ui/`.
         let mut actions = Actions::default();
         ui::tabstrip::show(self, ctx, &mut actions);
-        let toolbar_rect = ui::toolbar::show(self, ctx, &mut actions);
+        ui::toolbar::show(self, ctx, &mut actions);
         ui::suggestions::show(self, ctx, &mut actions);
-        let status_rect = ui::status::show(self, ctx);
-        ui::dividers(ctx, toolbar_rect, status_rect);
+        ui::notice::show(self, ctx);
+        ui::menu::show(self, ctx, &mut actions);
         let content_rect = ui::content::show(self, ctx, &mut actions);
         self.sync_webviews(frame, content_rect);
         ui::window::resize_edges(ctx);
@@ -847,9 +874,16 @@ impl eframe::App for ChrustApp {
             open_page,
             new_settings,
             new_tab,
+            toggle_menu,
             select_tab,
             close_tab,
         } = actions;
+
+        if toggle_menu {
+            self.menu_open = !self.menu_open;
+        } else if go_home || new_tab || open_page.is_some() || navigate_to.is_some() {
+            self.menu_open = false;
+        }
 
         if let Some(settings) = new_settings {
             self.apply_settings(settings);
@@ -934,6 +968,14 @@ impl eframe::App for ChrustApp {
         self.save_history(true);
         self.save_downloads();
     }
+}
+
+fn apply_appearance(ctx: &egui::Context, appearance: Appearance) {
+    ctx.set_theme(match appearance {
+        Appearance::System => egui::ThemePreference::System,
+        Appearance::Light => egui::ThemePreference::Light,
+        Appearance::Dark => egui::ThemePreference::Dark,
+    });
 }
 
 fn data_root() -> PathBuf {

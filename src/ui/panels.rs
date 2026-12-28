@@ -19,7 +19,7 @@ pub(crate) fn frame(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut eg
             ui.vertical_centered(|ui| {
                 ui.set_max_width(720.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.label(RichText::new(title).font(bold_font(28.0)).color(TEXT));
+                    ui.label(RichText::new(title).font(bold_font(28.0)).color(pal().text));
                     ui.add_space(14.0);
                     content(ui);
                     ui.add_space(24.0);
@@ -44,13 +44,13 @@ fn entry(ui: &mut egui::Ui, title: &str, detail: &str) -> bool {
         let title = if title.is_empty() { detail } else { title };
         clicked = ui
             .add(
-                egui::Label::new(RichText::new(title).color(TEXT))
+                egui::Label::new(RichText::new(title).color(pal().text))
                     .truncate()
                     .sense(egui::Sense::click()),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked();
-        ui.add(egui::Label::new(RichText::new(detail).size(12.0).color(MUTED)).truncate());
+        ui.add(egui::Label::new(RichText::new(detail).size(12.0).color(pal().muted)).truncate());
     });
     clicked
 }
@@ -94,7 +94,7 @@ pub(crate) fn history(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Acti
                     if ui.button("Borrar").clicked() {
                         remove = Some(index);
                     }
-                    ui.label(RichText::new(local_time(visit.time)).size(12.0).color(MUTED));
+                    ui.label(RichText::new(local_time(visit.time)).size(12.0).color(pal().muted));
                 },
                 |ui| {
                     if entry(ui, &visit.title, &visit.url) {
@@ -232,9 +232,9 @@ pub(crate) fn downloads(app: &mut ChrustApp, ui: &mut egui::Ui) {
                 },
                 |ui| {
                     ui.vertical(|ui| {
-                        ui.add(egui::Label::new(RichText::new(name).color(TEXT)).truncate())
+                        ui.add(egui::Label::new(RichText::new(name).color(pal().text)).truncate())
                             .on_hover_text(format!("{}\n{}", item.path, item.url));
-                        ui.label(RichText::new(detail).size(12.0).color(MUTED));
+                        ui.label(RichText::new(detail).size(12.0).color(pal().muted));
                         if item.state == DownloadState::Running && item.total > 0 {
                             ui.add(
                                 egui::ProgressBar::new(item.received as f32 / item.total as f32)

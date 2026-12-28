@@ -2,6 +2,7 @@
 
 use crate::blocker::{is_excepted, script_with_exceptions, Blocker, ResourceKind};
 use crate::profile;
+use crate::style::pal;
 use crate::shortcuts::{command_for, Command};
 use crate::tabs::Tab;
 use crate::urls::is_web_url;
@@ -200,7 +201,10 @@ pub(crate) fn build_view(
         // Ctrl +, Ctrl - y Ctrl 0. Buscar, imprimir y el menú contextual ya
         // vienen activados en WebView2.
         .with_hotkeys_zoom(true)
-        .with_background_color((9, 11, 18, 255))
+        .with_background_color({
+            let bg = pal().bg;
+            (bg.r(), bg.g(), bg.b(), 255)
+        })
         .with_ipc_handler(move |request| {
             if ipc_shield.is_enabled() && request.body().trim() == "chrust-shield:cookie" {
                 ipc_shield.cookies_rejected.fetch_add(1, Ordering::Relaxed);

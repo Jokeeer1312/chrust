@@ -1,5 +1,7 @@
 //! Botones, escudo, spinner y demás piezas reutilizables.
 
+use super::Actions;
+use crate::app::ChrustApp;
 use crate::style::*;
 use crate::START_URL;
 use eframe::egui::{self, Align2, Color32, CursorIcon, Rounding, Sense, Stroke};
@@ -26,18 +28,18 @@ pub(crate) fn nav_button(
 
     if pressed {
         ui.painter()
-            .rect_filled(rect, Rounding::same(10.0), SURFACE_HOVER);
+            .rect_filled(rect, Rounding::same(10.0), pal().hover);
     } else if hovered {
         ui.painter()
-            .rect_filled(rect, Rounding::same(10.0), SURFACE);
+            .rect_filled(rect, Rounding::same(10.0), pal().field);
     }
 
     let color = if !enabled {
-        MUTED.gamma_multiply(0.4)
+        pal().muted.gamma_multiply(0.4)
     } else if hovered {
-        Color32::WHITE
+        pal().text
     } else {
-        TEXT
+        pal().text
     };
     ui.painter().text(
         rect.center(),
@@ -63,11 +65,11 @@ pub(crate) fn star_button(ui: &mut egui::Ui, marked: bool, enabled: bool) -> boo
         return false;
     }
     let color = if marked {
-        ACCENT
+        pal().accent
     } else if response.hovered() {
         Color32::WHITE
     } else {
-        MUTED
+        pal().muted
     };
     ui.painter().text(
         rect.center(),
@@ -86,108 +88,52 @@ pub(crate) fn star_button(ui: &mut egui::Ui, marked: bool, enabled: bool) -> boo
         .clicked()
 }
 
-/// Botón pequeño de acento ("Ir") dentro de la barra de direcciones.
-pub(crate) fn small_accent_button(ui: &mut egui::Ui, label: &str, w: f32, h: f32) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(w, h), Sense::click());
-    let hovered = response.hovered();
-    let pressed = response.is_pointer_button_down_on();
-    let fill = if pressed {
-        ACCENT_PRESSED
-    } else if hovered {
-        ACCENT_HOVER
-    } else {
-        ACCENT
+/// El escudo junto a la dirección, con lo bloqueado hasta ahora.
+pub(crate) fn shield_button(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
+    let excepted = app.site_excepted();
+    let enabled = app.shield_enabled && !excepted;
+    let count = match app.blocked_count {
+        0 => String::new(),
+        n if n > 999 => "999+".to_string(),
+        n => n.to_string(),
     };
-    let painter = ui.painter();
-    painter.rect_filled(rect, Rounding::same(8.0), fill);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        semibold_font(12.0),
-        Color32::WHITE,
-    );
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
-}
-
-/// Píldora de estado de Chrust Shield (escudo vectorial + contadores).
-pub(crate) fn shield_pill(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    blocked: u64,
-    cookies: u64,
-    hover_text: &str,
-) -> bool {
-    let label = if enabled {
-        if cookies > 0 {
-            format!("{blocked} bloqueados · {cookies} cookies rechazados")
-        } else if blocked > 0 {
-            format!("{blocked} bloqueados")
-        } else {
-            "Chrust Shield activo".to_string()
-        }
-    } else {
-        "Protección desactivada".to_string()
-    };
-
-    let font = semibold_font(12.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.clone(), font.clone(), Color32::WHITE);
-    let width = 34.0 + galley.size().x + 13.0;
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), Sense::click());
-    let hovered = response.hovered();
-
-    let (fill, border, fg, shield_color, check) = if enabled {
-        if hovered {
-            (
-                SHIELD_ON_BG_HOVER,
-                SHIELD_ON_BORDER_HOVER,
-                SHIELD_ON_FG,
-                GREEN,
-                true,
-            )
-        } else {
-            (SHIELD_ON_BG, SHIELD_ON_BORDER, SHIELD_ON_FG, GREEN, true)
-        }
-    } else if hovered {
-        (
-            SURFACE_HOVER,
-            Color32::from_rgb(70, 78, 104),
-            TEXT,
-            MUTED,
-            false,
-        )
-    } else {
-        (SURFACE, BORDER, MUTED, MUTED, false)
-    };
-
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        Rounding::same(13.0),
-        fill,
-        Stroke::new(1.0_f32, border),
-    );
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(48.0, 34.0), Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(10.0), pal().field);
+    }
+    let color = if enabled { pal().accent } else { pal().muted };
     paint_shield(
-        painter,
-        egui::pos2(rect.left() + 17.0, rect.center().y + 0.2),
-        14.0,
-        shield_color,
-        check,
+        ui.painter(),
+        egui::pos2(rect.left() + 13.0, rect.center().y),
+        15.0,
+        color,
+        enabled,
     );
-    painter.text(
-        egui::pos2(rect.left() + 32.0, rect.center().y),
+    ui.painter().text(
+        egui::pos2(rect.left() + 24.0, rect.center().y),
         Align2::LEFT_CENTER,
-        label,
-        font,
-        fg,
+        if enabled { count } else { "off".to_string() },
+        semibold_font(11.0),
+        color,
     );
-
-    response
+    let action = match (app.shield_enabled, app.current_site(), excepted) {
+        (false, ..) => "activar la protección",
+        (true, Some(_), false) => "desactivarlo en este sitio",
+        (true, Some(_), true) => "volver a activarlo en este sitio",
+        (true, None, _) => "desactivar la protección en todos los sitios",
+    };
+    let hover = format!(
+        "{} bloqueados · {} cookies rechazadas\nClic para {action}.",
+        app.blocked_count, app.cookies_rejected
+    );
+    if response
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(hover_text)
+        .on_hover_text(hover)
         .clicked()
+    {
+        actions.toggle_shield = true;
+    }
 }
 
 /// Escudo vectorial (con marca de verificación si `check` es true).
@@ -213,7 +159,7 @@ pub(crate) fn paint_shield(
     painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
 
     if check {
-        let stroke = Stroke::new((size * 0.15).max(1.4), Color32::from_rgb(12, 24, 19));
+        let stroke = Stroke::new((size * 0.15).max(1.4), pal().top);
         painter.line_segment(
             [
                 egui::pos2(center.x - s * 0.42, center.y + s * 0.02),
@@ -230,7 +176,7 @@ pub(crate) fn paint_shield(
         );
     } else {
         // Escudo desactivado: una diagonal lo tacha.
-        let slash = Stroke::new((size * 0.14).max(1.3), PANEL_BG);
+        let slash = Stroke::new((size * 0.14).max(1.3), pal().top);
         painter.line_segment(
             [
                 egui::pos2(center.x - s * 0.62, center.y + s * 0.62),
@@ -261,15 +207,14 @@ pub(crate) fn paint_spinner(
 }
 
 pub(crate) fn favicon_tile(url: &str) -> (String, Color32) {
-    const COLORS: [Color32; 8] = [
-        Color32::from_rgb(255, 96, 128),
-        Color32::from_rgb(124, 108, 246),
-        Color32::from_rgb(66, 153, 255),
-        Color32::from_rgb(46, 196, 182),
-        Color32::from_rgb(250, 176, 70),
-        Color32::from_rgb(240, 98, 146),
-        Color32::from_rgb(99, 179, 237),
-        Color32::from_rgb(152, 195, 121),
+    // Tonos apagados: que acompañen en claro y en oscuro.
+    const COLORS: [Color32; 6] = [
+        Color32::from_rgb(166, 104, 84),
+        Color32::from_rgb(112, 124, 150),
+        Color32::from_rgb(104, 138, 122),
+        Color32::from_rgb(150, 120, 80),
+        Color32::from_rgb(134, 108, 140),
+        Color32::from_rgb(120, 116, 108),
     ];
     let host = if url == START_URL || url.starts_with("chrust://") {
         "chrust".to_string()
@@ -284,7 +229,7 @@ pub(crate) fn favicon_tile(url: &str) -> (String, Color32) {
             .to_string()
     };
     if host == "chrust" {
-        return ("C".to_string(), ACCENT);
+        return ("c".to_string(), pal().accent);
     }
     let letter = host
         .chars()

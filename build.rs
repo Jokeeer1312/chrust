@@ -1,6 +1,11 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    // Icono del ejecutable (el de la ventana lo pone la aplicación).
+    println!("cargo:rerun-if-changed=assets/chrust.ico");
+    embed_resource::compile("assets/chrust.rc", embed_resource::NONE)
+        .manifest_optional()
+        .unwrap();
     println!("cargo:rerun-if-changed=vendor/WebView2Loader.dll");
     println!("cargo:rerun-if-changed=filters/chrust-shield.txt");
 
