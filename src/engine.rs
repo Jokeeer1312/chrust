@@ -120,6 +120,9 @@ pub(crate) enum Event {
     Problem(String),
     /// Ha empezado una descarga en la pestaña indicada.
     Download(u64, ICoreWebView2DownloadOperation),
+    /// Descarga pedida desde una pestaña recién abierta: hay que repetirla en
+    /// la de origen. WebView2 guarda el fichero, pero nunca informa del avance.
+    Redownload(u64, String),
     /// Icono de una pestaña: dirección de la página y PNG.
     Favicon(u64, String, Vec<u8>),
     /// Lo que se ha pulsado en la página de inicio de Chrust.
@@ -314,7 +317,9 @@ pub(crate) fn build_view(
     if !problems.is_empty() {
         factory.send(Event::Problem(problems.join(" · ")));
     }
-    if let Err(err) = install_downloads(&webview, factory, id) {
+    // Sin `target` es una ventana emergente.
+    let popup = target.is_none().then(|| shared.clone());
+    if let Err(err) = install_downloads(&webview, factory, id, popup) {
         problems_late(factory, format!("descargas: {err}"));
     }
     // Sin iconos se puede navegar: con un WebView2 antiguo no se avisa.
@@ -439,12 +444,29 @@ fn read_stream(stream: &IStream) -> Vec<u8> {
 }
 
 /// wry acepta las descargas sin enseñar nada: aquí se recogen para la lista.
-fn install_downloads(webview: &WebView, factory: &Rc<Factory>, id: u64) -> Result<(), String> {
+fn install_downloads(
+    webview: &WebView,
+    factory: &Rc<Factory>,
+    id: u64,
+    popup: Option<Arc<Mutex<SharedNav>>>,
+) -> Result<(), String> {
     let factory = factory.clone();
     let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             let operation = unsafe { args.DownloadOperation()? };
-            factory.send(Event::Download(id, operation));
+            let empty = popup
+                .as_ref()
+                .is_some_and(|shared| shared.lock().is_ok_and(|shared| !shared.committed));
+            let mut uri = PWSTR::null();
+            unsafe { operation.Uri(&mut uri)? };
+            let uri = take_pwstr(uri);
+            // Solo lo que se puede volver a pedir: `blob:` y `data:` no.
+            if empty && is_web_url(&uri) {
+                unsafe { args.SetCancel(true)? };
+                factory.send(Event::Redownload(id, uri));
+            } else {
+                factory.send(Event::Download(id, operation));
+            }
         }
         Ok(())
     }));

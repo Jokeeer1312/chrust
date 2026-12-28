@@ -30,6 +30,7 @@ use style::app_icon;
 
 /// La de `Cargo.toml`: es el único sitio donde se cambia.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const REPOSITORY: &str = "https://github.com/Jokeeer1312/chrust";
 pub(crate) const START_URL: &str = "chrust://inicio";
 
 fn main() -> eframe::Result<()> {

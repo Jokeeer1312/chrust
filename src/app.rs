@@ -22,11 +22,11 @@ use crate::ui::settings::Section;
 use crate::ui::{self, Actions};
 use crate::updates::Updates;
 use crate::urls::{host_of, normalize_url, path_to_file_url};
-use crate::{pages, START_URL};
+use crate::{pages, REPOSITORY, START_URL};
 use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
@@ -124,7 +124,7 @@ impl ChrustApp {
         let session_path = data_root.join("session.json");
         let settings = Settings::load(&settings_path);
         let history = data::load(&data_root.join("history.json"));
-        let bookmarks = data::load(&data_root.join("bookmarks.json"));
+        let bookmarks = load_bookmarks(&data_root.join("bookmarks.json"));
         let icons = Favicons::new(data_root.join("favicons"));
         let start_html = start_html(&settings, &history, &bookmarks, &icons);
         let home_file_url = match fs::write(&start_path, start_html) {
@@ -381,6 +381,7 @@ impl ChrustApp {
                         self.switch_tab(|tabs| tabs.activate(opener));
                     }
                 }
+                Event::Redownload(id, url) => self.redownload(id, &url, ctx),
                 Event::Favicon(id, url, png) => {
                     let texture = self.icons.store(ctx, &url, &png);
                     let tab = self.tabs.list.iter_mut().find(|tab| tab.id == id);
@@ -398,6 +399,24 @@ impl ChrustApp {
                     });
                 }
             }
+        }
+    }
+
+    /// Cierra la pestaña vacía de una descarga y la pide desde la de origen.
+    fn redownload(&mut self, id: u64, url: &str, ctx: &egui::Context) {
+        let opener = self.tabs.list.iter().find(|tab| tab.id == id);
+        let Some(opener) = opener.and_then(|tab| tab.opener) else {
+            return;
+        };
+        self.switch_tab(|tabs| tabs.activate(opener));
+        self.close_tab(id, ctx);
+        let source = self.tabs.list.iter().find(|tab| tab.id == opener);
+        match source.and_then(|tab| tab.view.as_ref()) {
+            Some(view) => {
+                let _ = view.webview.load_url(url);
+            }
+            // La pestaña de origen ya no está: en una nueva.
+            None => self.open_behind(url),
         }
     }
 
@@ -1218,6 +1237,19 @@ impl eframe::App for ChrustApp {
         self.save_history(true);
         self.save_downloads();
     }
+}
+
+/// La primera vez (aún no hay fichero) se deja el repositorio en marcadores.
+/// Quien lo quite no lo vuelve a ver.
+fn load_bookmarks(path: &Path) -> Bookmarks {
+    if path.exists() {
+        return data::load(path);
+    }
+    let mut bookmarks = Bookmarks::default();
+    bookmarks.toggle(REPOSITORY, "Chrust en GitHub");
+    // Si falla, se intentará de nuevo al siguiente arranque.
+    let _ = data::save(&bookmarks, path);
+    bookmarks
 }
 
 /// La página de inicio con el buscador elegido y, si se quieren, los accesos.

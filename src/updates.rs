@@ -1,11 +1,10 @@
 //! Actualizaciones con Velopack, desde las releases de GitHub. La búsqueda y la
 //! descarga van en otro hilo para no parar la ventana.
 
+use crate::REPOSITORY;
 use eframe::egui;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use velopack::{sources::GithubSource, UpdateCheck, UpdateInfo, UpdateManager};
-
-const REPO: &str = "https://github.com/Jokeeer1312/chrust";
 
 #[derive(Default)]
 pub(crate) enum Status {
@@ -88,7 +87,7 @@ impl Updates {
 }
 
 fn manager() -> Result<UpdateManager, velopack::Error> {
-    UpdateManager::new(GithubSource::new(REPO, None, false), None, None)
+    UpdateManager::new(GithubSource::new(REPOSITORY, None, false), None, None)
 }
 
 fn search(sender: &Sender<Status>, ctx: &egui::Context) -> Status {
