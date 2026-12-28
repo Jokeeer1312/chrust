@@ -1,0 +1,55 @@
+//! Área central: la ocupa el WebView2; aquí solo se pinta la carga o el error.
+
+use crate::app::ChrustApp;
+use crate::style::*;
+use eframe::egui::{self, RichText};
+
+pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
+    // ---------- Área de la página (la ocupa el WebView2 nativo) ----------
+    let mut content_rect = egui::Rect::NOTHING;
+    egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(BG))
+            .show(ctx, |ui| {
+                content_rect = ui.available_rect_before_wrap();
+
+                if let Some(err) = &app.webview_error {
+                    ui.add_space(70.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("No se pudo iniciar el motor de páginas web")
+                                .font(bold_font(24.0))
+                                .color(ACCENT_SOFT),
+                        );
+                        ui.add_space(14.0);
+                        ui.label(
+                            RichText::new(
+                                "Chrust necesita Microsoft Edge WebView2 Runtime (incluido en Windows 10/11 actualizados).",
+                            )
+                            .color(TEXT)
+                            .size(15.0),
+                        );
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(
+                                "Instálalo desde: https://developer.microsoft.com/microsoft-edge/webview2/",
+                            )
+                            .color(ACCENT_SOFT)
+                            .size(14.0),
+                        );
+                        ui.add_space(18.0);
+                        ui.label(
+                            RichText::new(format!("Detalle técnico: {err}"))
+                                .monospace()
+                                .color(MUTED)
+                                .size(12.5),
+                        );
+                    });
+                } else if app.webview.is_none() {
+                    ui.centered_and_justified(|ui| {
+                        ui.spinner();
+                    });
+                }
+            });
+
+    content_rect
+}
