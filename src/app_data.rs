@@ -6,7 +6,10 @@ use crate::data::{self, Download, DownloadState, Suggestion};
 use crate::engine::Event;
 use crate::profile::{self, ClearOptions};
 use crate::system;
-use crate::urls::is_web_url;
+use crate::tabs::move_item;
+use crate::ui::column::Column;
+use crate::ui::notice::{Link, Notice};
+use crate::urls::{is_web_url, normalize_url};
 use eframe::egui;
 use std::time::{Duration, Instant};
 use webview2_com::take_pwstr;
@@ -52,14 +55,22 @@ impl ChrustApp {
             self.history_saved = Instant::now();
             match data::save(&self.history, &self.data_root.join("history.json")) {
                 Ok(()) => self.history_dirty = false,
-                Err(err) => self.notice = Some(format!("No se pudo guardar el historial: {err}")),
+                Err(err) => self.notice = Some(format!("No se pudo guardar el historial: {err}").into()),
             }
         }
     }
 
+    /// Los iconos solo se conservan de lo que sigue en alguna lista.
+    pub(crate) fn forget_unused_icons(&self) {
+        let visits = self.history.visits.iter().map(|visit| visit.url.as_str());
+        let marks = self.bookmarks.list.iter().map(|mark| mark.url.as_str());
+        let tabs = self.tabs.list.iter().map(|tab| tab.url.as_str());
+        self.icons.retain(visits.chain(marks).chain(tabs));
+    }
+
     pub(crate) fn save_bookmarks(&mut self) {
         if let Err(err) = data::save(&self.bookmarks, &self.data_root.join("bookmarks.json")) {
-            self.notice = Some(format!("No se pudieron guardar los marcadores: {err}"));
+            self.notice = Some(format!("No se pudieron guardar los marcadores: {err}").into());
         }
     }
 
@@ -71,14 +82,62 @@ impl ChrustApp {
             return;
         };
         if is_web_url(&tab.url) {
-            self.bookmarks.toggle(&tab.url, &tab.title);
+            let added = self.bookmarks.toggle(&tab.url, &tab.title);
+            self.save_bookmarks();
+            self.column = None;
+            self.notice = Some(if added {
+                Notice::with_link("Marcador añadido", Link::LastBookmark)
+            } else {
+                "Marcador eliminado".to_string().into()
+            });
+        }
+    }
+
+    pub(crate) fn move_bookmark(&mut self, from: usize, slot: usize) {
+        if move_item(&mut self.bookmarks.list, from, slot) {
+            self.column = None;
             self.save_bookmarks();
         }
+    }
+
+    pub(crate) fn delete_bookmark(&mut self, index: usize) {
+        if index < self.bookmarks.list.len() {
+            self.bookmarks.list.remove(index);
+            // Las posiciones han cambiado: que no se edite otro por error.
+            self.column = None;
+            self.save_bookmarks();
+        }
+    }
+
+    /// Guarda lo escrito en la columna de edición.
+    pub(crate) fn save_bookmark_draft(&mut self, index: usize) {
+        let url = normalize_url(&self.bookmark_draft.1, self.settings.search_engine);
+        if let Some(mark) = self.bookmarks.list.get_mut(index) {
+            mark.title = self.bookmark_draft.0.trim().to_string();
+            mark.url = url;
+            self.save_bookmarks();
+        }
+    }
+
+    /// Abre la columna o la cierra si ya enseña eso mismo.
+    pub(crate) fn toggle_column(&mut self, column: Column) {
+        if self.column == Some(column) {
+            self.column = None;
+            return;
+        }
+        if let Column::Bookmark(index) = column {
+            let Some(mark) = self.bookmarks.list.get(index) else {
+                return;
+            };
+            self.bookmark_draft = (mark.title.clone(), mark.url.clone());
+        }
+        self.column = Some(column);
     }
 
     // ---------- Sugerencias ----------
 
     pub(crate) fn update_suggestions(&mut self) {
+        self.suggestions_shown = true;
         self.suggestions = data::suggestions(
             &self.address,
             &self.history,
@@ -88,7 +147,13 @@ impl ChrustApp {
         self.selected_suggestion = None;
     }
 
+    /// La lista se enseña mientras se escribe, aunque solo tenga lo tecleado.
+    pub(crate) fn suggestions_open(&self) -> bool {
+        self.suggestions_shown && !self.address.trim().is_empty()
+    }
+
     pub(crate) fn close_suggestions(&mut self) {
+        self.suggestions_shown = false;
         self.suggestions.clear();
         self.selected_suggestion = None;
         self.suggestions_rect = egui::Rect::NOTHING;
@@ -219,7 +284,7 @@ impl ChrustApp {
             self.downloads.trim();
         }
         if let Err(err) = data::save(&self.downloads, &self.data_root.join("downloads.json")) {
-            self.notice = Some(format!("No se pudo guardar la lista de descargas: {err}"));
+            self.notice = Some(format!("No se pudo guardar la lista de descargas: {err}").into());
         }
     }
 
@@ -233,6 +298,8 @@ impl ChrustApp {
             self.history_dirty = true;
             self.save_history(true);
             self.tabs.forget_closed();
+            self.forget_unused_icons();
+            self.refresh_start_page();
         }
         if options.downloads {
             self.forget_downloads(|_, item| item.time < since);

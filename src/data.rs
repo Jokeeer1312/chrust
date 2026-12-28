@@ -1,5 +1,6 @@
 //! Historial, marcadores, lista de descargas y las sugerencias de la barra.
 
+use crate::urls::host_of;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
 use std::{fs, io, path::Path};
@@ -98,14 +99,17 @@ impl Bookmarks {
         self.list.iter().any(|mark| mark.url == url)
     }
 
-    pub(crate) fn toggle(&mut self, url: &str, title: &str) {
+    /// Devuelve si lo ha añadido.
+    pub(crate) fn toggle(&mut self, url: &str, title: &str) -> bool {
         if self.contains(url) {
             self.list.retain(|mark| mark.url != url);
+            false
         } else {
             self.list.push(Bookmark {
                 url: url.to_string(),
                 title: title.to_string(),
             });
+            true
         }
     }
 }
@@ -219,6 +223,64 @@ pub(crate) fn suggestions(
     found
 }
 
+/// Accesos de la página de inicio, como (dirección, título): los sitios más
+/// visitados y, si faltan, los marcadores. Llevan a la portada del sitio.
+pub(crate) fn top_sites(
+    history: &History,
+    bookmarks: &Bookmarks,
+    limit: usize,
+) -> Vec<(String, String)> {
+    struct Site {
+        root: String,
+        title: String,
+        visits: usize,
+        last: usize,
+    }
+    let mut sites: HashMap<String, Site> = HashMap::new();
+    for (index, visit) in history.visits.iter().enumerate() {
+        let Some(host) = host_of(&visit.url) else {
+            continue;
+        };
+        let start = visit.url.find("://").map_or(0, |at| at + 3);
+        let end = visit.url[start..]
+            .find(['/', '?', '#'])
+            .map_or(visit.url.len(), |at| start + at);
+        let root = format!("{}/", &visit.url[..end]);
+        let site = sites.entry(host.clone()).or_insert(Site {
+            root: String::new(),
+            title: host,
+            visits: 0,
+            last: 0,
+        });
+        // El título de la portada, si se ha pasado por ella.
+        if visit.url == root && !visit.title.is_empty() {
+            site.title.clone_from(&visit.title);
+        }
+        site.root = root;
+        site.visits += 1;
+        site.last = index;
+    }
+    let mut ranked: Vec<(String, Site)> = sites.into_iter().collect();
+    ranked.sort_by_key(|(_, site)| std::cmp::Reverse((site.visits, site.last)));
+    let mut hosts: Vec<String> = Vec::new();
+    let mut found = Vec::new();
+    for (host, site) in ranked.into_iter().take(limit) {
+        hosts.push(host);
+        found.push((site.root, site.title));
+    }
+    for mark in &bookmarks.list {
+        if found.len() >= limit {
+            break;
+        }
+        if let Some(host) = host_of(&mark.url).filter(|host| !hosts.contains(host)) {
+            hosts.push(host.clone());
+            let title = if mark.title.is_empty() { host } else { mark.title.clone() };
+            found.push((mark.url.clone(), title));
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +326,30 @@ mod tests {
         assert!(suggestions("  ", &history, &bookmarks, 6).is_empty());
         bookmarks.toggle("https://crates.io", "");
         assert!(bookmarks.list.is_empty());
+    }
+
+    #[test]
+    fn accesos_de_la_pagina_de_inicio() {
+        let mut history = History::default();
+        history.record("https://www.a.example/uno", "Uno", 1);
+        history.record("http://ñ.example", "Con tilde", 0);
+        history.record("https://b.example", "Portada sin barra", 2);
+        history.record("https://www.a.example/", "Sitio A", 3);
+        history.record("https://www.a.example/dos?x", "Dos", 4);
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("https://a.example/otra", "Repetido");
+        bookmarks.toggle("https://c.example/pagina", "Sitio C");
+        let pair = |url: &str, title: &str| (url.to_string(), title.to_string());
+        assert_eq!(
+            top_sites(&history, &bookmarks, 10),
+            [
+                pair("https://www.a.example/", "Sitio A"),
+                pair("https://b.example/", "b.example"),
+                pair("http://ñ.example/", "ñ.example"),
+                pair("https://c.example/pagina", "Sitio C"),
+            ]
+        );
+        assert_eq!(top_sites(&history, &bookmarks, 1).len(), 1);
     }
 
     #[test]

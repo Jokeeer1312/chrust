@@ -70,6 +70,9 @@ pub(crate) struct Settings {
     pub(crate) save_passwords: bool,
     pub(crate) autofill: bool,
     pub(crate) appearance: Appearance,
+    pub(crate) bookmarks_bar: bool,
+    /// Los sitios más visitados en la página de inicio.
+    pub(crate) start_tiles: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +86,8 @@ impl Default for Settings {
             save_passwords: true,
             autofill: true,
             appearance: Appearance::default(),
+            bookmarks_bar: true,
+            start_tiles: true,
         }
     }
 }
@@ -124,7 +129,7 @@ mod tests {
     fn fichero_incompleto_o_danado() {
         let parcial: Settings = serde_json::from_str(r#"{"search_engine":"Bing"}"#).unwrap();
         assert_eq!(parcial.search_engine, SearchEngine::Bing);
-        assert!(parcial.shield_enabled);
+        assert!(parcial.shield_enabled && parcial.bookmarks_bar && parcial.start_tiles);
         assert_eq!(
             Settings::load(Path::new("no-existe.json")),
             Settings::default()

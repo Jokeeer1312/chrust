@@ -462,6 +462,18 @@ fn install_window_events(webview: &WebView, factory: &Rc<Factory>, id: u64) -> R
     Ok(())
 }
 
+/// Versión del WebView2 instalado.
+pub(crate) fn engine_version(webview: &WebView) -> Option<String> {
+    let mut version = PWSTR::null();
+    unsafe {
+        webview
+            .environment()
+            .BrowserVersionString(&mut version)
+            .ok()?;
+    }
+    Some(take_pwstr(version)).filter(|text| !text.is_empty())
+}
+
 impl View {
     /// Pone o quita el filtro cosmético y el auto-rechazo de cookies.
     pub(crate) fn set_shield_script(

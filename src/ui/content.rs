@@ -24,7 +24,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                         Page::Settings => super::settings::show(app, ui, actions),
                         Page::History => super::panels::history(app, ui, actions),
                         Page::Bookmarks => super::panels::bookmarks(app, ui, actions),
-                        Page::Downloads => super::panels::downloads(app, ui),
+                        Page::Downloads => super::panels::downloads(app, ui, actions),
                     }
                 } else if let Some(err) = &app.webview_error {
                     ui.add_space(70.0);
@@ -65,5 +65,9 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 }
             });
 
+    // Sobre una web no se puede pintar; sobre las páginas propias, sí.
+    let covered = app.page.is_none() && app.webview().is_some();
+    let bottom = if covered { content_rect.top() } else { f32::INFINITY };
+    super::widgets::set_chrome_bottom(ctx, bottom);
     content_rect
 }

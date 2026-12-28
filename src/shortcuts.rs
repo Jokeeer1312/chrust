@@ -14,6 +14,8 @@ pub(crate) enum Command {
     PreviousTab,
     SelectTab(u8),
     Bookmark,
+    BookmarksBar,
+    ClearData,
     Open(Page),
 }
 
@@ -30,8 +32,9 @@ pub(crate) fn command_for(key: u32, ctrl: bool, shift: bool, alt: bool) -> Optio
         (TAB, false) => Some(Command::NextTab),
         (TAB, true) => Some(Command::PreviousTab),
         (F4, false) => Some(Command::CloseTab),
-        (DELETE, true) => Some(Command::Open(Page::Settings)),
+        (DELETE, true) => Some(Command::ClearData),
         (k, false) if k == u32::from(b'D') => Some(Command::Bookmark),
+        (k, true) if k == u32::from(b'B') => Some(Command::BookmarksBar),
         (k, false) if k == u32::from(b'H') => Some(Command::Open(Page::History)),
         (k, false) if k == u32::from(b'J') => Some(Command::Open(Page::Downloads)),
         (k, true) if k == u32::from(b'O') => Some(Command::Open(Page::Bookmarks)),
@@ -50,6 +53,7 @@ fn virtual_key(key: egui::Key) -> Option<u32> {
         Key::Tab => 0x09,
         Key::F4 => 0x73,
         Key::Delete => 0x2E,
+        Key::B => u32::from(b'B'),
         Key::D => u32::from(b'D'),
         Key::H => u32::from(b'H'),
         Key::J => u32::from(b'J'),
@@ -105,6 +109,9 @@ mod tests {
         assert_eq!(command_for(t, true, false, false), Some(Command::NewTab));
         assert_eq!(command_for(t, true, true, false), Some(Command::ReopenTab));
         assert_eq!(command_for(t, false, false, false), None);
+        let b = u32::from(b'B');
+        assert_eq!(command_for(b, true, true, false), Some(Command::BookmarksBar));
+        assert_eq!(command_for(b, true, false, false), None);
         // AltGr
         assert_eq!(command_for(0x32, true, false, true), None);
         assert_eq!(

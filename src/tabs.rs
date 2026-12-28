@@ -65,6 +65,17 @@ fn default_title(url: &str) -> &str {
     }
 }
 
+/// Mueve un elemento a un hueco de la lista (`slot` cuenta los huecos con el
+/// elemento todavía en su sitio). Devuelve si algo ha cambiado.
+pub(crate) fn move_item<T>(list: &mut Vec<T>, from: usize, slot: usize) -> bool {
+    if from >= list.len() || slot > list.len() || slot == from || slot == from + 1 {
+        return false;
+    }
+    let item = list.remove(from);
+    list.insert(if slot > from { slot - 1 } else { slot }, item);
+    true
+}
+
 #[derive(Default)]
 pub(crate) struct Tabs {
     pub(crate) list: Vec<Tab>,
@@ -90,6 +101,19 @@ impl Tabs {
     pub(crate) fn push(&mut self, tab: Tab) {
         self.list.push(tab);
         self.active = self.list.len() - 1;
+    }
+
+    /// Añade la pestaña detrás de la activa, sin dejar esta.
+    pub(crate) fn push_behind(&mut self, tab: Tab) {
+        let index = (self.active + 1).min(self.list.len());
+        self.list.insert(index, tab);
+    }
+
+    /// Lleva la pestaña `from` al hueco `slot`; la activa sigue siendo la misma.
+    pub(crate) fn move_to(&mut self, from: usize, slot: usize) {
+        let active = self.active().map(|tab| tab.id);
+        move_item(&mut self.list, from, slot);
+        self.active = active.and_then(|id| self.index_of(id)).unwrap_or(0);
     }
 
     pub(crate) fn activate(&mut self, id: u64) {
@@ -212,6 +236,22 @@ mod tests {
         assert_eq!(tabs.active().unwrap().id, 1);
         // Una ventana en blanco no se puede "reabrir".
         assert!(!tabs.reopen(5));
+    }
+
+    #[test]
+    fn ordenar_y_abrir_detras() {
+        let mut tabs = tres();
+        tabs.activate(1);
+        tabs.move_to(0, 3);
+        assert_eq!(ids(&tabs), [2, 3, 1]);
+        assert_eq!(tabs.active().unwrap().id, 1);
+        tabs.move_to(2, 1);
+        assert_eq!(ids(&tabs), [2, 1, 3]);
+        tabs.push_behind(Tab::new(4, "https://4.example", ""));
+        assert_eq!(ids(&tabs), [2, 1, 4, 3]);
+        assert_eq!(tabs.active().unwrap().id, 1);
+        // Soltar en el mismo sitio no hace nada.
+        assert!(!move_item(&mut vec![1, 2], 0, 1));
     }
 
     #[test]

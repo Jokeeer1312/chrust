@@ -53,14 +53,14 @@ pub(crate) fn caption_buttons(ui: &mut egui::Ui) {
 }
 
 fn caption_button(ui: &mut egui::Ui, kind: Caption, maximized: bool, tooltip: &str) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(42.0, 28.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(44.0, 32.0), Sense::click());
     let hovered = response.hovered();
     if hovered {
         let fill = match kind {
             Caption::Close => Color32::from_rgb(232, 17, 35),
             _ => pal().hover,
         };
-        ui.painter().rect_filled(rect, Rounding::same(6.0), fill);
+        ui.painter().rect_filled(rect, Rounding::ZERO, fill);
     }
 
     // Se dibujan a mano para no depender de la fuente de iconos.
@@ -106,7 +106,7 @@ fn caption_button(ui: &mut egui::Ui, kind: Caption, maximized: bool, tooltip: &s
         }
     }
 
-    response.on_hover_text(tooltip).clicked()
+    super::widgets::hint(response, tooltip).clicked()
 }
 
 /// Sin marco, Windows no ofrece bordes para redimensionar: se hacen aquí.
