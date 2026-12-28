@@ -1,8 +1,9 @@
 //! Barra de navegación y de direcciones.
 
-use super::widgets::{nav_button, small_accent_button};
+use super::widgets::{nav_button, small_accent_button, star_button};
 use super::Actions;
 use crate::app::ChrustApp;
+use crate::pages_internal::Page;
 use crate::style::*;
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{
@@ -19,8 +20,8 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
         ),
         None => (false, false),
     };
-    let can_go_back = can_go_back || app.settings_open;
-    let can_go_forward = can_go_forward && !app.settings_open;
+    let can_go_back = can_go_back || app.page.is_some();
+    let can_go_forward = can_go_forward && app.page.is_none();
 
     // ---------- Fila 2: navegación + barra de direcciones ----------
     let toolbar_resp = egui::TopBottomPanel::top("toolbar")
@@ -51,7 +52,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     ICON_REFRESH,
                     FALLBACK_REFRESH,
                     "Recargar",
-                    !app.settings_open,
+                    app.page.is_none(),
                 ) {
                     actions.reload = true;
                 }
@@ -63,7 +64,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
 
                 // Barra de direcciones en forma de píldora
                 // Se reserva el hueco del botón de ajustes.
-                let field_w = (ui.available_width() - 38.0).max(180.0);
+                let field_w = (ui.available_width() - 4.0 * 38.0).max(180.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(field_w, 36.0), Sense::hover());
                 ui.painter()
                     .rect_filled(rect, Rounding::same(13.0), ADDRESS_BG);
@@ -88,7 +89,8 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                             .color(lock_color),
                     );
 
-                    let edit_w = (child.available_width() - 48.0).max(80.0);
+                    app.move_in_suggestions(child.ctx());
+                    let edit_w = (child.available_width() - 80.0).max(80.0);
                     let response = child.add_sized(
                         [edit_w, 24.0],
                         egui::TextEdit::singleline(&mut app.address)
@@ -107,6 +109,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     app.address_id = Some(response.id);
                     if response.changed() {
                         app.address_dirty = true;
+                        app.update_suggestions();
                     }
                     address_focused = response.has_focus();
                     // Como en cualquier navegador, al entrar en la barra se
@@ -132,20 +135,46 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     enter_pressed =
                         response.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter));
 
+                    let marked = app.bookmarks.contains(app.display_url());
+                    if star_button(&mut child, marked, app.current_site().is_some()) {
+                        actions.toggle_bookmark = true;
+                    }
                     go_clicked = small_accent_button(&mut child, "Ir", 34.0, 26.0);
 
                     if enter_pressed || go_clicked {
+                        let target = match app.selected() {
+                            Some(suggestion) => suggestion.url.clone(),
+                            None => app.address.trim().to_string(),
+                        };
                         app.address_dirty = false;
-                        actions.navigate_to = Some(app.address.trim().to_string());
-                    } else if response.lost_focus() && app.address_dirty {
-                        // El usuario hizo clic fuera sin navegar: restaurar la URL actual.
-                        app.address_dirty = false;
-                        app.address = app.display_url().to_string();
+                        actions.navigate_to = Some(target);
+                    } else if app.address_dirty && !address_focused {
+                        // Clic fuera sin navegar: se restaura la dirección. Sobre
+                        // las sugerencias no, o desaparecerían antes del clic.
+                        let on_list = child.input(|i| {
+                            i.pointer
+                                .interact_pos()
+                                .is_some_and(|pos| app.suggestions_rect.contains(pos))
+                        });
+                        if !on_list {
+                            app.address_dirty = false;
+                            app.address = app.display_url().to_string();
+                            app.close_suggestions();
+                        }
                     }
                 }
 
+                for (page, icon, fallback) in [
+                    (Page::Bookmarks, ICON_BOOKMARKS, FALLBACK_BOOKMARKS),
+                    (Page::History, ICON_HISTORY, FALLBACK_HISTORY),
+                    (Page::Downloads, ICON_DOWNLOAD, FALLBACK_DOWNLOAD),
+                ] {
+                    if nav_button(ui, icon, fallback, page.title(), true) {
+                        actions.open_page = Some(page);
+                    }
+                }
                 if nav_button(ui, ICON_SETTINGS, FALLBACK_SETTINGS, "Ajustes", true) {
-                    actions.toggle_settings = true;
+                    actions.open_page = Some(Page::Settings);
                 }
 
                 // Borde de la píldora (y resplandor si tiene el foco)

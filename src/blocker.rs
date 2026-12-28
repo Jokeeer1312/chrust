@@ -1169,6 +1169,42 @@ fn build_init_script(
     script
 }
 
+/// Sitio al que pertenece una página web, sin `www.`.
+pub fn site_of(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return None;
+    }
+    let host = host_of_url(&lower)?;
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+}
+
+/// Una excepción vale para el sitio y sus subdominios.
+pub fn is_excepted(url: &str, exceptions: &[String]) -> bool {
+    site_of(url).is_some_and(|host| {
+        exceptions.iter().any(|site| {
+            host == *site
+                || host
+                    .strip_suffix(site.as_str())
+                    .is_some_and(|rest| rest.ends_with('.'))
+        })
+    })
+}
+
+/// Envuelve el script para que no actúe en los sitios exceptuados. En los
+/// marcos se mira la página de arriba, que es la que el usuario ha exceptuado.
+pub fn script_with_exceptions(script: &str, exceptions: &[String]) -> String {
+    if exceptions.is_empty() {
+        return script.to_string();
+    }
+    let sites: Vec<String> = exceptions.iter().map(|site| js_string(site)).collect();
+    format!(
+        "(function () {{\n  var sites = [{}];\n  var top = location.hostname;\n  try {{\n    var o = location.ancestorOrigins;\n    if (o && o.length) top = new URL(o[o.length - 1]).hostname;\n  }} catch (e) {{}}\n  top = String(top).toLowerCase().replace(/^www\\./, '');\n  if (sites.some(function (s) {{ return top === s || top.endsWith('.' + s); }})) return;\n{}\n}})();\n",
+        sites.join(", "),
+        script
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Pruebas
 // ---------------------------------------------------------------------------
@@ -1492,5 +1528,16 @@ mod tests {
         ] {
             assert!(b.init_script.contains(needle), "falta en el script: {needle}");
         }
+    }
+
+    #[test]
+    fn excepciones_por_sitio() {
+        let sites = vec!["example.com".to_string()];
+        assert!(is_excepted("https://www.example.com/a", &sites));
+        assert!(is_excepted("https://sub.example.com", &sites));
+        assert!(!is_excepted("https://otroexample.com", &sites));
+        assert!(!is_excepted("chrust://inicio", &sites));
+        assert_eq!(script_with_exceptions("x();", &[]), "x();");
+        assert!(script_with_exceptions("x();", &sites).contains("\"example.com\""));
     }
 }

@@ -3,6 +3,7 @@
 use super::window::{is_maximized, RESIZE_MARGIN};
 use super::Actions;
 use crate::app::ChrustApp;
+use crate::pages_internal::Page;
 use crate::style::*;
 use eframe::egui::{self, RichText};
 
@@ -18,9 +19,14 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 content_rect = content_rect.shrink2(egui::vec2(RESIZE_MARGIN, 0.0));
             }
 
-                if app.settings_open {
-                super::settings::show(app, ui, actions);
-            } else if let Some(err) = &app.webview_error {
+                if let Some(page) = app.page {
+                    match page {
+                        Page::Settings => super::settings::show(app, ui, actions),
+                        Page::History => super::panels::history(app, ui, actions),
+                        Page::Bookmarks => super::panels::bookmarks(app, ui, actions),
+                        Page::Downloads => super::panels::downloads(app, ui),
+                    }
+                } else if let Some(err) = &app.webview_error {
                     ui.add_space(70.0);
                     ui.vertical_centered(|ui| {
                         ui.label(

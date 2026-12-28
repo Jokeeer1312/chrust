@@ -20,6 +20,10 @@ pub(crate) struct Tab {
     /// `None` hasta que se muestra: las restauradas no se cargan de golpe.
     pub(crate) view: Option<View>,
     pub(crate) last_observed_url: String,
+    /// Última dirección apuntada en el historial.
+    pub(crate) recorded: String,
+    /// Ha llegado a mostrar algún documento (no solo a descargar un fichero).
+    pub(crate) committed: bool,
     pub(crate) suppress_poll_until: Option<Instant>,
 }
 
@@ -36,6 +40,8 @@ impl Tab {
             last_observed_url: url.clone(),
             url,
             title,
+            recorded: String::new(),
+            committed: false,
             loading: false,
             shared: Arc::default(),
             view: None,
@@ -85,13 +91,18 @@ impl Tabs {
         }
     }
 
+    pub(crate) fn forget_closed(&mut self) {
+        self.closed.clear();
+    }
+
     pub(crate) fn close(&mut self, id: u64) {
         let Some(index) = self.index_of(id) else {
             return;
         };
         let active_id = self.active().map(|tab| tab.id);
         let tab = self.list.remove(index);
-        if tab.url != "about:blank" {
+        let download_only = tab.opener.is_some() && tab.view.is_some() && !tab.committed;
+        if tab.url != "about:blank" && !download_only {
             self.closed.push((index, tab.url, tab.title));
             if self.closed.len() > MAX_CLOSED {
                 self.closed.remove(0);

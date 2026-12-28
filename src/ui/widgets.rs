@@ -56,6 +56,36 @@ pub(crate) fn nav_button(
         .clicked()
 }
 
+/// Estrella de marcador, dentro de la barra de direcciones.
+pub(crate) fn star_button(ui: &mut egui::Ui, marked: bool, enabled: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), Sense::click());
+    if !enabled {
+        return false;
+    }
+    let color = if marked {
+        ACCENT
+    } else if response.hovered() {
+        Color32::WHITE
+    } else {
+        MUTED
+    };
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        if marked { "★" } else { "☆" },
+        egui::FontId::proportional(17.0),
+        color,
+    );
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(if marked {
+            "Quitar marcador (Ctrl+D)"
+        } else {
+            "Añadir marcador (Ctrl+D)"
+        })
+        .clicked()
+}
+
 /// Botón pequeño de acento ("Ir") dentro de la barra de direcciones.
 pub(crate) fn small_accent_button(ui: &mut egui::Ui, label: &str, w: f32, h: f32) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(w, h), Sense::click());

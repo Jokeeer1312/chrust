@@ -1,5 +1,11 @@
 //! Estado de la aplicación, navegación y bucle de cada fotograma.
 
+use crate::app_data::ActiveDownload;
+use crate::blocker::{is_excepted, site_of};
+use crate::data::{self, Bookmarks, DownloadList, History, Suggestion};
+use crate::pages_internal::Page;
+use crate::profile::{self, ClearOptions};
+use crate::system;
 use crate::engine::{build_view, wry_rect, Event, Factory, ShieldRuntime};
 use crate::session::{Session, SessionTab};
 use crate::settings::Settings;
@@ -8,15 +14,17 @@ use crate::style::configure_style;
 use crate::tabs::{Tab, Tabs};
 use crate::ui::{self, Actions};
 use crate::urls::{normalize_url, path_to_file_url};
-use crate::{pages, SETTINGS_URL, START_URL};
+use crate::{pages, START_URL};
 use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 pub(crate) struct ChrustApp {
@@ -43,7 +51,12 @@ pub(crate) struct ChrustApp {
 
     pub(crate) settings: Settings,
     settings_path: PathBuf,
-    pub(crate) settings_open: bool,
+    /// Página propia a la vista (ajustes, historial…) en lugar de la web.
+    pub(crate) page: Option<Page>,
+    /// Buscador de la página propia.
+    pub(crate) filter: String,
+    /// Marcador cuyo nombre se está editando.
+    pub(crate) renaming: Option<usize>,
     pub(crate) settings_error: Option<String>,
     /// Texto del campo "página de inicio" mientras se edita.
     pub(crate) home_draft: String,
@@ -51,6 +64,24 @@ pub(crate) struct ChrustApp {
 
     session_path: PathBuf,
     saved_session: Session,
+
+    pub(crate) data_root: PathBuf,
+    pub(crate) history: History,
+    pub(crate) history_dirty: bool,
+    pub(crate) history_saved: Instant,
+    pub(crate) bookmarks: Bookmarks,
+    pub(crate) downloads: DownloadList,
+    pub(crate) active_downloads: Vec<ActiveDownload>,
+    pub(crate) suggestions: Vec<Suggestion>,
+    pub(crate) selected_suggestion: Option<usize>,
+    pub(crate) suggestions_rect: egui::Rect,
+    pub(crate) clear_options: ClearOptions,
+    /// Se ha pulsado "Borrar" y falta confirmarlo.
+    pub(crate) clear_confirm: bool,
+    pub(crate) clear_status: Option<String>,
+    pub(crate) folder_picker: Option<Receiver<Option<String>>>,
+    /// Aviso en la barra de estado.
+    pub(crate) notice: Option<String>,
 }
 
 impl ChrustApp {
@@ -82,21 +113,35 @@ impl ChrustApp {
             .enabled
             .store(settings.shield_enabled, Ordering::Relaxed);
         let shield_enabled = shield.is_enabled();
+        if let Ok(mut exceptions) = shield.exceptions.lock() {
+            exceptions.clone_from(&settings.shield_exceptions);
+        }
         let factory = Rc::new(Factory::new(shield.clone(), cc.egui_ctx.clone()));
+
+        factory
+            .autofill
+            .set((settings.save_passwords, settings.autofill));
+        let history = data::load(&data_root.join("history.json"));
+        let bookmarks = data::load(&data_root.join("bookmarks.json"));
+        let mut downloads: DownloadList = data::load(&data_root.join("downloads.json"));
+        downloads.interrupt_running();
 
         // Las pestañas de la última vez y, si se ha abierto con una dirección,
         // esa en una pestaña más.
         let session = Session::load(&session_path);
         let mut tabs = Tabs::default();
         for saved in &session.tabs {
-            tabs.push(Tab::new(factory.new_id(), &saved.url, &saved.title));
+            let mut tab = Tab::new(factory.new_id(), &saved.url, &saved.title);
+            // Recuperar una pestaña no cuenta como otra visita.
+            tab.recorded.clone_from(&tab.url);
+            tabs.push(tab);
         }
         tabs.active = session.active.min(tabs.list.len().saturating_sub(1));
         let argument = std::env::args()
             .skip(1)
             .find(|arg| !arg.trim().is_empty())
             .map(|arg| normalize_url(&arg, settings.search_engine))
-            .filter(|url| url != SETTINGS_URL);
+            .filter(|url| Page::from_url(url).is_none());
         if let Some(url) = argument {
             tabs.push(Tab::new(factory.new_id(), url, ""));
         }
@@ -121,11 +166,28 @@ impl ChrustApp {
             home_draft: settings.home_page.clone(),
             settings,
             settings_path,
-            settings_open: false,
+            page: None,
+            filter: String::new(),
+            renaming: None,
             settings_error: None,
             start_path,
             session_path,
             saved_session: session,
+            data_root,
+            history,
+            history_dirty: false,
+            history_saved: Instant::now(),
+            bookmarks,
+            downloads,
+            active_downloads: Vec::new(),
+            suggestions: Vec::new(),
+            selected_suggestion: None,
+            suggestions_rect: egui::Rect::NOTHING,
+            clear_options: ClearOptions::default(),
+            clear_confirm: false,
+            clear_status: None,
+            folder_picker: None,
+            notice: None,
         };
         if app.tabs.list.is_empty() {
             app.push_home_tab();
@@ -140,6 +202,12 @@ impl ChrustApp {
         Some(&view.webview)
     }
 
+    /// El motor de cualquier pestaña viva: el perfil es común a todas.
+    pub(crate) fn core(&self) -> Option<ICoreWebView2> {
+        let view = self.tabs.list.iter().find_map(|tab| tab.view.as_ref())?;
+        Some(view.webview.webview())
+    }
+
     fn push_home_tab(&mut self) {
         let url = if self.settings.home_page.is_empty() {
             START_URL.to_string()
@@ -151,7 +219,7 @@ impl ChrustApp {
 
     /// Ctrl+T: pestaña nueva con el teclado en la barra de direcciones.
     fn new_tab(&mut self, ctx: &egui::Context) {
-        self.close_settings();
+        self.close_page();
         self.push_home_tab();
         self.show_active_tab();
         self.focus_address(ctx);
@@ -160,7 +228,7 @@ impl ChrustApp {
     fn close_tab(&mut self, id: u64, ctx: &egui::Context) {
         let was_active = self.tabs.active().is_some_and(|tab| tab.id == id);
         if was_active {
-            self.close_settings();
+            self.close_page();
             // Antes de destruir su WebView2, que no se lleve el teclado.
             self.focus_chrome();
         }
@@ -176,7 +244,7 @@ impl ChrustApp {
     fn switch_tab(&mut self, change: impl FnOnce(&mut Tabs)) {
         let before = self.tabs.active;
         self.focus_chrome();
-        self.close_settings();
+        self.close_page();
         change(&mut self.tabs);
         if before != self.tabs.active {
             self.webview_error = None;
@@ -202,6 +270,8 @@ impl ChrustApp {
             Command::NextTab => self.switch_tab(|tabs| tabs.cycle(1)),
             Command::PreviousTab => self.switch_tab(|tabs| tabs.cycle(-1)),
             Command::SelectTab(number) => self.switch_tab(|tabs| tabs.select(number)),
+            Command::Bookmark => self.toggle_bookmark(),
+            Command::Open(page) => self.open_page(page),
         }
     }
 
@@ -213,12 +283,42 @@ impl ChrustApp {
                 Event::Command(command) => self.run_command(command, ctx),
                 Event::Popup(tab) => {
                     self.focus_chrome();
-                    self.close_settings();
+                    self.close_page();
                     self.tabs.push(*tab);
                     self.focus_page = true;
                 }
                 Event::Close(id) => self.close_tab(id, ctx),
-                Event::Problem(text) => self.shield_notice = Some(text),
+                Event::Problem(text) => self.notice = Some(text),
+                Event::Download(id, operation) => {
+                    self.add_download(operation);
+                    self.notice = Some("Descarga iniciada (Ctrl+J para verla)".to_string());
+                    // Una pestaña que solo se abrió para descargar sobra.
+                    // Una pestaña que solo se abrió para descargar: se vuelve a
+                    // la que la abrió y se cierra cuando termine.
+                    let opener = self
+                        .tabs
+                        .list
+                        .iter()
+                        .find(|tab| {
+                            tab.id == id
+                                && !tab.committed
+                                && !tab.shared.lock().is_ok_and(|shared| shared.committed)
+                        })
+                        .and_then(|tab| tab.opener);
+                    if let Some(opener) = opener {
+                        if let Some(download) = self.active_downloads.last_mut() {
+                            download.close_tab = Some(id);
+                        }
+                        self.switch_tab(|tabs| tabs.activate(opener));
+                    }
+                }
+                Event::Cleared(ok) => {
+                    self.clear_status = Some(if ok {
+                        "Datos borrados.".to_string()
+                    } else {
+                        "WebView2 no pudo borrar los datos.".to_string()
+                    });
+                }
             }
         }
     }
@@ -228,6 +328,7 @@ impl ChrustApp {
         let active = self.tabs.active().map(|tab| tab.id);
         if self.shown_tab != active {
             self.shown_tab = active;
+            self.close_suggestions();
             self.address_dirty = false;
             self.address = self.display_url().to_string();
         }
@@ -264,9 +365,12 @@ impl ChrustApp {
                 .iter()
                 .any(|e| matches!(e, egui::Event::WindowFocused(false)))
         });
-        if lost && !self.address_dirty {
-            if let Some(id) = self.address_id {
-                ctx.memory_mut(|memory| memory.surrender_focus(id));
+        if lost {
+            self.close_suggestions();
+            if !self.address_dirty {
+                if let Some(id) = self.address_id {
+                    ctx.memory_mut(|memory| memory.surrender_focus(id));
+                }
             }
         }
     }
@@ -284,6 +388,7 @@ impl ChrustApp {
     }
 
     fn enter_navigation_state(&mut self, url: String, title: String) {
+        self.notice = None;
         if let Some(tab) = self.tabs.active_mut() {
             tab.url = url.clone();
             tab.last_observed_url = url.clone();
@@ -300,32 +405,36 @@ impl ChrustApp {
         self.address = url;
     }
 
-    /// Dirección y título que se enseñan: los de ajustes si están abiertos.
+    /// Dirección que se enseña: la de la página propia si hay una abierta.
     pub(crate) fn display_url(&self) -> &str {
-        if self.settings_open {
-            SETTINGS_URL
-        } else {
-            self.tabs.active().map_or("", |tab| &tab.url)
+        match self.page {
+            Some(page) => page.url(),
+            None => self.tabs.active().map_or("", |tab| &tab.url),
         }
     }
 
     pub(crate) fn loading(&self) -> bool {
-        !self.settings_open && self.tabs.active().is_some_and(|tab| tab.loading)
+        self.page.is_none() && self.tabs.active().is_some_and(|tab| tab.loading)
     }
 
-    pub(crate) fn open_settings(&mut self) {
+    pub(crate) fn open_page(&mut self, page: Page) {
         self.focus_chrome();
-        self.settings_open = true;
+        self.close_suggestions();
+        self.page = Some(page);
+        self.focus_page = false;
+        self.filter.clear();
+        self.renaming = None;
+        self.clear_confirm = false;
+        self.clear_status = None;
         self.address_dirty = false;
-        self.address = SETTINGS_URL.to_string();
+        self.address = page.url().to_string();
         self.home_draft = self.settings.home_page.clone();
     }
 
-    pub(crate) fn close_settings(&mut self) {
-        if !self.settings_open {
+    pub(crate) fn close_page(&mut self) {
+        if self.page.take().is_none() {
             return;
         }
-        self.settings_open = false;
         self.address_dirty = false;
         self.address = self.display_url().to_string();
     }
@@ -352,11 +461,43 @@ impl ChrustApp {
                 }
             }
         }
-        if settings.shield_enabled != self.shield.is_enabled() {
-            self.set_shield_enabled(settings.shield_enabled);
+        if settings.download_folder != self.settings.download_folder {
+            self.apply_download_folder(&settings.download_folder);
         }
+        if (settings.save_passwords, settings.autofill) != self.factory.autofill.get() {
+            self.factory
+                .autofill
+                .set((settings.save_passwords, settings.autofill));
+            for view in self.tabs.list.iter().filter_map(|tab| tab.view.as_ref()) {
+                if let Err(err) = profile::set_autofill(
+                    &view.webview.webview(),
+                    settings.save_passwords,
+                    settings.autofill,
+                ) {
+                    self.notice = Some(err);
+                }
+            }
+        }
+        let shield_changed = settings.shield_enabled != self.shield.is_enabled()
+            || settings.shield_exceptions != self.settings.shield_exceptions;
         self.settings = settings;
+        if shield_changed {
+            self.refresh_shield();
+        }
         self.save_settings();
+    }
+
+    fn apply_download_folder(&mut self, folder: &str) {
+        let folder = if folder.is_empty() {
+            system::downloads_folder()
+        } else {
+            Some(folder.to_string())
+        };
+        if let (Some(core), Some(folder)) = (self.core(), folder) {
+            if let Err(err) = profile::set_download_folder(&core, &folder) {
+                self.notice = Some(err);
+            }
+        }
     }
 
     fn save_settings(&mut self) {
@@ -367,10 +508,14 @@ impl ChrustApp {
             .map(|err| format!("No se pudieron guardar los ajustes: {err}"));
     }
 
-    /// Activa o desactiva Chrust Shield en todas las pestañas y recarga la que
+    /// Lleva a todas las pestañas los ajustes del bloqueador y recarga la que
     /// se está viendo.
-    fn set_shield_enabled(&mut self, enabled: bool) {
+    fn refresh_shield(&mut self) {
+        let enabled = self.settings.shield_enabled;
         self.shield.enabled.store(enabled, Ordering::Relaxed);
+        if let Ok(mut exceptions) = self.shield.exceptions.lock() {
+            exceptions.clone_from(&self.settings.shield_exceptions);
+        }
         self.shield_enabled = enabled;
         self.shield_notice = None;
         for tab in &mut self.tabs.list {
@@ -381,6 +526,36 @@ impl ChrustApp {
             }
         }
         self.reload();
+    }
+
+    /// Sitio de la página a la vista, si es una web.
+    pub(crate) fn current_site(&self) -> Option<String> {
+        site_of(self.display_url())
+    }
+
+    pub(crate) fn site_excepted(&self) -> bool {
+        is_excepted(self.display_url(), &self.settings.shield_exceptions)
+    }
+
+    /// El escudo: en una web, la activa o desactiva solo para ese sitio; en las
+    /// demás páginas (o con la protección apagada), en general.
+    fn toggle_shield(&mut self) {
+        let site = self.current_site();
+        match site {
+            Some(site) if self.settings.shield_enabled => {
+                if self.site_excepted() {
+                    let url = self.display_url().to_string();
+                    self.settings
+                        .shield_exceptions
+                        .retain(|e| !is_excepted(&url, std::slice::from_ref(e)));
+                } else {
+                    self.settings.shield_exceptions.push(site);
+                }
+            }
+            _ => self.settings.shield_enabled = !self.settings.shield_enabled,
+        }
+        self.refresh_shield();
+        self.save_settings();
     }
 
     /// El botón de inicio lleva a la página elegida en ajustes.
@@ -394,7 +569,7 @@ impl ChrustApp {
 
     /// Carga la página de inicio propia de Chrust.
     fn go_home(&mut self) {
-        self.close_settings();
+        self.close_page();
         if let Some(webview) = self.webview() {
             let _ = webview.load_url(&self.home_file_url);
         }
@@ -402,11 +577,11 @@ impl ChrustApp {
     }
 
     fn navigate_to_url(&mut self, target: String) {
-        if target == SETTINGS_URL {
-            self.open_settings();
+        if let Some(page) = Page::from_url(&target) {
+            self.open_page(page);
             return;
         }
-        self.close_settings();
+        self.close_page();
         if target == START_URL {
             self.go_home();
             return;
@@ -455,10 +630,16 @@ impl ChrustApp {
     /// Recoge lo que han contado las páginas, también las de segundo plano.
     fn sync_from_shared(&mut self) {
         for index in 0..self.tabs.list.len() {
-            let (new_url, new_title, loading) = match self.tabs.list[index].shared.lock() {
-                Ok(mut shared) => (shared.url.take(), shared.title.take(), shared.loading),
-                Err(_) => continue,
-            };
+            let (new_url, new_title, loading, committed) =
+                match self.tabs.list[index].shared.lock() {
+                    Ok(mut shared) => (
+                        shared.url.take(),
+                        shared.title.take(),
+                        shared.loading,
+                        shared.committed,
+                    ),
+                    Err(_) => continue,
+                };
             let mut url = new_url.and_then(|raw| self.map_observed_url(&raw));
 
             // Cambios de dirección que no recargan el documento (SPA como YouTube).
@@ -482,6 +663,7 @@ impl ChrustApp {
             // Solo las que tienen WebView2: las restauradas aún no cargan nada.
             if tab.view.is_some() {
                 tab.loading = loading;
+                tab.committed = committed;
             }
             if let Some(title) = new_title {
                 let trimmed = title.trim();
@@ -493,7 +675,7 @@ impl ChrustApp {
                 tab.last_observed_url = url.clone();
                 if tab.url != url {
                     tab.url = url.clone();
-                    if is_active && !self.address_dirty && !self.settings_open {
+                    if is_active && !self.address_dirty && self.page.is_none() {
                         self.address = url;
                     }
                 }
@@ -515,17 +697,18 @@ impl ChrustApp {
         }
 
         let pending = self.tabs.active().is_some_and(|tab| tab.view.is_none());
-        if pending && self.webview_error.is_none() && !self.settings_open {
+        // Aunque haya una página propia delante: ajustes necesita el perfil.
+        if pending && self.webview_error.is_none() {
             self.create_view();
         }
 
         let active = self.tabs.active;
-        let settings_open = self.settings_open;
+        let covered = self.page.is_some();
         for (index, tab) in self.tabs.list.iter_mut().enumerate() {
             let Some(view) = &mut tab.view else {
                 continue;
             };
-            let visible = index == active && !settings_open;
+            let visible = index == active && !covered;
             if view.visible != visible && view.webview.set_visible(visible).is_ok() {
                 view.visible = visible;
             }
@@ -537,7 +720,7 @@ impl ChrustApp {
             }
         }
 
-        if self.focus_page && !settings_open {
+        if self.focus_page && !covered {
             if let Some(webview) = self.webview() {
                 let _ = webview.focus();
                 self.focus_page = false;
@@ -553,6 +736,7 @@ impl ChrustApp {
             .iter()
             .find_map(|tab| tab.view.as_ref())
             .map(|view| view.webview.environment());
+        let first = environment.is_none();
         let Some(tab) = self.tabs.active_mut() else {
             return;
         };
@@ -575,6 +759,26 @@ impl ChrustApp {
             }
             Err(err) => self.webview_error = Some(err),
         }
+        if first {
+            let folder = self.settings.download_folder.clone();
+            self.apply_download_folder(&folder);
+        }
+    }
+
+    /// Recoge la carpeta elegida en el selector de Windows.
+    fn poll_folder_picker(&mut self) {
+        let Some(receiver) = &self.folder_picker else {
+            return;
+        };
+        let Ok(chosen) = receiver.try_recv() else {
+            return;
+        };
+        self.folder_picker = None;
+        if let Some(folder) = chosen {
+            let mut settings = self.settings.clone();
+            settings.download_folder = folder;
+            self.apply_settings(settings);
+        }
     }
 
     // ---------- Sesión ----------
@@ -582,7 +786,10 @@ impl ChrustApp {
     fn save_session(&mut self) {
         let mut session = Session::default();
         for (index, tab) in self.tabs.list.iter().enumerate() {
-            if tab.url == "about:blank" {
+            // Ni ventanas en blanco ni las que solo descargan: al restaurarlas
+            // volverían a bajar el fichero.
+            let download_only = tab.opener.is_some() && tab.view.is_some() && !tab.committed;
+            if tab.url == "about:blank" || download_only {
                 continue;
             }
             if index <= self.tabs.active {
@@ -608,6 +815,11 @@ impl eframe::App for ChrustApp {
         }
         self.run_events(ctx);
         self.sync_from_shared();
+        self.record_history();
+        for id in self.poll_downloads() {
+            self.close_tab(id, ctx);
+        }
+        self.poll_folder_picker();
         self.show_active_tab();
         self.blocked_count = self.shield.blocked_count();
         self.cookies_rejected = self.shield.cookies_rejected_count();
@@ -617,6 +829,7 @@ impl eframe::App for ChrustApp {
         let mut actions = Actions::default();
         ui::tabstrip::show(self, ctx, &mut actions);
         let toolbar_rect = ui::toolbar::show(self, ctx, &mut actions);
+        ui::suggestions::show(self, ctx, &mut actions);
         let status_rect = ui::status::show(self, ctx);
         ui::dividers(ctx, toolbar_rect, status_rect);
         let content_rect = ui::content::show(self, ctx, &mut actions);
@@ -630,7 +843,8 @@ impl eframe::App for ChrustApp {
             reload,
             go_home,
             toggle_shield,
-            toggle_settings,
+            toggle_bookmark,
+            open_page,
             new_settings,
             new_tab,
             select_tab,
@@ -654,15 +868,15 @@ impl eframe::App for ChrustApp {
 
         // ---------- Acciones de navegación ----------
         if toggle_shield {
-            let enabled = !self.shield_enabled;
-            self.set_shield_enabled(enabled);
-            self.settings.shield_enabled = enabled;
-            self.save_settings();
+            self.toggle_shield();
+        }
+        if toggle_bookmark {
+            self.toggle_bookmark();
         }
         if go_back {
-            // Desde ajustes, "atrás" vuelve a la página que había.
-            if self.settings_open {
-                self.close_settings();
+            // Desde una página propia, "atrás" vuelve a la web que había.
+            if self.page.is_some() {
+                self.close_page();
             } else {
                 self.go_back();
             }
@@ -678,18 +892,21 @@ impl eframe::App for ChrustApp {
         }
         let typed = navigate_to.is_some();
         if let Some(raw) = navigate_to {
+            self.close_suggestions();
+            self.address_dirty = false;
             let target = normalize_url(&raw, self.settings.search_engine);
             self.navigate_to_url(target);
             // Tras Enter el teclado vuelve a la página.
-            if !self.settings_open {
+            if self.page.is_none() {
                 self.focus_page = true;
             }
         }
-        if toggle_settings {
-            if self.settings_open {
-                self.close_settings();
+        if let Some(page) = open_page {
+            // El mismo botón abre y cierra.
+            if self.page == Some(page) {
+                self.close_page();
             } else {
-                self.open_settings();
+                self.open_page(page);
             }
         }
 
@@ -701,14 +918,21 @@ impl eframe::App for ChrustApp {
 
         self.show_active_tab();
         self.save_session();
+        self.save_history(false);
 
         // Refresco periódico para sincronizar título/URL/estado de carga.
-        let repaint = if self.loading() || self.focus_page {
+        let busy = !self.active_downloads.is_empty() || self.folder_picker.is_some();
+        let repaint = if self.loading() || self.focus_page || busy {
             Duration::from_millis(100)
         } else {
             Duration::from_millis(350)
         };
         ctx.request_repaint_after(repaint);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_history(true);
+        self.save_downloads();
     }
 }
 

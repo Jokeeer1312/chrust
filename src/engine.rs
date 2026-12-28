@@ -1,6 +1,7 @@
 //! Motor web: WebView2, estado compartido con sus callbacks y enganche del bloqueador.
 
-use crate::blocker::{Blocker, ResourceKind};
+use crate::blocker::{is_excepted, script_with_exceptions, Blocker, ResourceKind};
+use crate::profile;
 use crate::shortcuts::{command_for, Command};
 use crate::tabs::Tab;
 use crate::urls::is_web_url;
@@ -14,7 +15,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2WebResourceRequest, ICoreWebView2WebResourceRequestedEventArgs,
+    ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2WebResourceRequest,
+    ICoreWebView2_4, ICoreWebView2WebResourceRequestedEventArgs,
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
     COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT,
@@ -27,13 +29,13 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler,
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, WebResourceRequestedEventHandler,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler, WebResourceRequestedEventHandler,
     WindowCloseRequestedEventHandler,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
 };
-use windows_core::{w, HSTRING, PWSTR};
+use windows_core::{w, Interface, HSTRING, PWSTR};
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{
     NewWindowFeatures, NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder,
@@ -46,6 +48,7 @@ pub(crate) struct SharedNav {
     pub(crate) url: Option<String>,
     pub(crate) title: Option<String>,
     pub(crate) loading: bool,
+    pub(crate) committed: bool,
 }
 
 /// Estado del bloqueador (Chrust Shield) compartido entre la interfaz y los
@@ -55,6 +58,8 @@ pub(crate) struct ShieldRuntime {
     pub(crate) blocked: AtomicU64,
     pub(crate) cookies_rejected: AtomicU64,
     pub(crate) rules: Blocker,
+    /// Sitios en los que no actúa.
+    pub(crate) exceptions: Mutex<Vec<String>>,
 }
 
 impl ShieldRuntime {
@@ -64,11 +69,19 @@ impl ShieldRuntime {
             blocked: AtomicU64::new(0),
             cookies_rejected: AtomicU64::new(0),
             rules: Blocker::with_default_rules(),
+            exceptions: Mutex::default(),
         }
     }
 
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn exceptions(&self) -> Vec<String> {
+        self.exceptions
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn blocked_count(&self) -> u64 {
@@ -98,6 +111,10 @@ pub(crate) enum Event {
     /// La página ha llamado a `window.close()`.
     Close(u64),
     Problem(String),
+    /// Ha empezado una descarga en la pestaña indicada.
+    Download(u64, ICoreWebView2DownloadOperation),
+    /// WebView2 ha terminado de borrar datos.
+    Cleared(bool),
 }
 
 /// Lo necesario para crear pestañas, también desde dentro de un callback.
@@ -110,6 +127,8 @@ pub(crate) struct Factory {
     pub(crate) shield: Arc<ShieldRuntime>,
     pub(crate) ctx: egui::Context,
     next_id: Cell<u64>,
+    /// Guardar contraseñas y autorrellenar formularios.
+    pub(crate) autofill: Cell<(bool, bool)>,
 }
 
 impl Factory {
@@ -121,6 +140,7 @@ impl Factory {
             shield,
             ctx,
             next_id: Cell::new(1),
+            autofill: Cell::new((true, true)),
         }
     }
 
@@ -130,7 +150,7 @@ impl Factory {
         id
     }
 
-    fn send(&self, event: Event) {
+    pub(crate) fn send(&self, event: Event) {
         self.events.borrow_mut().push(event);
         self.ctx.request_repaint();
     }
@@ -209,6 +229,7 @@ pub(crate) fn build_view(
                     PageLoadEvent::Started => {
                         shared.loading = true;
                         if !url.is_empty() && url != "about:blank" {
+                            shared.committed = true;
                             shared.url = Some(url.clone());
                         }
                     }
@@ -247,6 +268,13 @@ pub(crate) fn build_view(
     if !problems.is_empty() {
         factory.send(Event::Problem(problems.join(" · ")));
     }
+    if let Err(err) = install_downloads(&webview, factory, id) {
+        problems_late(factory, format!("descargas: {err}"));
+    }
+    let (passwords, forms) = factory.autofill.get();
+    if let Err(err) = profile::set_autofill(&webview.webview(), passwords, forms) {
+        problems_late(factory, err);
+    }
     if let Some(target) = target {
         let _ = webview.load_url(target);
     }
@@ -257,6 +285,32 @@ pub(crate) fn build_view(
         bounds: Some(area),
         visible: true,
     })
+}
+
+fn problems_late(factory: &Factory, text: String) {
+    factory.send(Event::Problem(text));
+}
+
+/// wry acepta las descargas sin enseñar nada: aquí se recogen para la lista.
+fn install_downloads(webview: &WebView, factory: &Rc<Factory>, id: u64) -> Result<(), String> {
+    let factory = factory.clone();
+    let handler = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            let operation = unsafe { args.DownloadOperation()? };
+            factory.send(Event::Download(id, operation));
+        }
+        Ok(())
+    }));
+    let mut token: i64 = 0;
+    let mut install = || -> windows_core::Result<()> {
+        unsafe {
+            webview
+                .webview()
+                .cast::<ICoreWebView2_4>()?
+                .add_DownloadStarting(&handler, &mut token)
+        }
+    };
+    install().map_err(|err| format!("{err}"))
 }
 
 /// Las emergentes se abren en una pestaña nueva, pero siguen ligadas a la
@@ -378,6 +432,10 @@ fn install_network_blocker(
             if !shield.is_enabled() {
                 return Ok(());
             }
+            let top = page.lock().map(|guard| guard.clone()).unwrap_or_default();
+            if is_excepted(&top, &shield.exceptions()) {
+                return Ok(());
+            }
 
             let kind = unsafe {
                 let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT(0);
@@ -394,8 +452,7 @@ fn install_network_blocker(
 
             // El Referer identifica al documento que origina la petición (útil
             // para `$third-party`, `$domain=` y las excepciones de YouTube).
-            let document = request_referer(&request)
-                .unwrap_or_else(|| page.lock().map(|guard| guard.clone()).unwrap_or_default());
+            let document = request_referer(&request).unwrap_or(top);
 
             if shield.rules.should_block(&uri, &document, kind) {
                 shield.blocked.fetch_add(1, Ordering::Relaxed);
@@ -431,7 +488,10 @@ fn register_shield_script(
     core: &ICoreWebView2,
     shield: &Arc<ShieldRuntime>,
 ) -> Result<String, String> {
-    let script = HSTRING::from(shield.rules.init_script.as_str());
+    let script = HSTRING::from(script_with_exceptions(
+        &shield.rules.init_script,
+        &shield.exceptions(),
+    ));
     let core_for_op = core.clone();
     let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let slot_for_cb = slot.clone();

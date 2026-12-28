@@ -4,13 +4,14 @@ use super::widgets::{favicon_tile, paint_spinner, shield_pill, truncate_title};
 use super::{window, Actions};
 use crate::app::ChrustApp;
 use crate::style::*;
-use crate::{SETTINGS_URL, VERSION};
+use crate::VERSION;
 use eframe::egui::{
     self, Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense, Stroke,
 };
 
 pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) {
-    let shield_enabled = app.shield_enabled;
+    let excepted = app.site_excepted();
+    let shield_enabled = app.shield_enabled && !excepted;
     let blocked_count = app.blocked_count;
     let cookies_rejected = app.cookies_rejected;
     let shield_hover = match &app.shield_notice {
@@ -19,10 +20,11 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
                 "Chrust Shield (estilo uBlock Origin)\n{} reglas de red · {} filtros cosméticos\nAuto-rechazo de cookies y salto de anuncios de YouTube activos.\nHaz clic para {}.",
                 app.shield.rules.stats.network_rules,
                 app.shield.rules.stats.cosmetic_rules,
-                if shield_enabled {
-                    "desactivar la protección"
-                } else {
-                    "activar la protección"
+                match (app.shield_enabled, app.current_site(), excepted) {
+                    (false, ..) => "activar la protección",
+                    (true, Some(_), false) => "desactivarlo en este sitio",
+                    (true, Some(_), true) => "volver a activarlo en este sitio",
+                    (true, None, _) => "desactivar la protección en todos los sitios",
                 }
             ),
         };
@@ -98,10 +100,9 @@ fn tabs(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
 
     for (index, tab) in app.tabs.list.iter().enumerate() {
         let active = index == app.tabs.active;
-        let (title, url) = if active && app.settings_open {
-            ("Ajustes", SETTINGS_URL)
-        } else {
-            (tab.title.as_str(), tab.url.as_str())
+        let (title, url) = match app.page.filter(|_| active) {
+            Some(page) => (page.title(), page.url()),
+            None => (tab.title.as_str(), tab.url.as_str()),
         };
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
@@ -129,7 +130,7 @@ fn tabs(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
                 egui::pos2(rect.left() + 18.0, rect.center().y),
                 egui::vec2(18.0, 18.0),
             );
-            if tab.loading && !(active && app.settings_open) {
+            if tab.loading && !(active && app.page.is_some()) {
                 paint_spinner(ui, tile.center(), 5.2, ACCENT_SOFT, time);
             } else {
                 let (letter, color) = favicon_tile(url);

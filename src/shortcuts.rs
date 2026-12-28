@@ -1,6 +1,7 @@
 //! Atajos de teclado. Llegan por dos caminos: desde la página (WebView2) y
 //! desde la interfaz (egui), según dónde esté el teclado.
 
+use crate::pages_internal::Page;
 use eframe::egui;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +13,8 @@ pub(crate) enum Command {
     NextTab,
     PreviousTab,
     SelectTab(u8),
+    Bookmark,
+    Open(Page),
 }
 
 /// `key` es el código virtual de Windows. Con Alt no se hace nada: en el
@@ -22,10 +25,16 @@ pub(crate) fn command_for(key: u32, ctrl: bool, shift: bool, alt: bool) -> Optio
     }
     const TAB: u32 = 0x09;
     const F4: u32 = 0x73;
+    const DELETE: u32 = 0x2E;
     match (key, shift) {
         (TAB, false) => Some(Command::NextTab),
         (TAB, true) => Some(Command::PreviousTab),
         (F4, false) => Some(Command::CloseTab),
+        (DELETE, true) => Some(Command::Open(Page::Settings)),
+        (k, false) if k == u32::from(b'D') => Some(Command::Bookmark),
+        (k, false) if k == u32::from(b'H') => Some(Command::Open(Page::History)),
+        (k, false) if k == u32::from(b'J') => Some(Command::Open(Page::Downloads)),
+        (k, true) if k == u32::from(b'O') => Some(Command::Open(Page::Bookmarks)),
         (k, false) if k == u32::from(b'T') => Some(Command::NewTab),
         (k, true) if k == u32::from(b'T') => Some(Command::ReopenTab),
         (k, false) if k == u32::from(b'W') => Some(Command::CloseTab),
@@ -40,6 +49,11 @@ fn virtual_key(key: egui::Key) -> Option<u32> {
     let code = match key {
         Key::Tab => 0x09,
         Key::F4 => 0x73,
+        Key::Delete => 0x2E,
+        Key::D => u32::from(b'D'),
+        Key::H => u32::from(b'H'),
+        Key::J => u32::from(b'J'),
+        Key::O => u32::from(b'O'),
         Key::T => u32::from(b'T'),
         Key::W => u32::from(b'W'),
         Key::L => u32::from(b'L'),

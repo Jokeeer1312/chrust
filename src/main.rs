@@ -5,13 +5,18 @@
 )]
 
 mod app;
+mod app_data;
 mod blocker;
+mod data;
 mod engine;
 mod pages;
+mod pages_internal;
+mod profile;
 mod session;
 mod settings;
 mod shortcuts;
 mod style;
+mod system;
 mod tabs;
 mod ui;
 mod urls;
@@ -24,7 +29,6 @@ use style::app_icon;
 /// La de `Cargo.toml`: es el único sitio donde se cambia.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const START_URL: &str = "chrust://inicio";
-pub(crate) const SETTINGS_URL: &str = "chrust://ajustes";
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

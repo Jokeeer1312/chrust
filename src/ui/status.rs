@@ -7,7 +7,8 @@ use eframe::egui::{self, Align, Color32, FontId, Layout, Margin, RichText, Sense
 
 pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
     let time = ctx.input(|i| i.time);
-    let shield_enabled = app.shield_enabled;
+    let excepted = app.site_excepted();
+    let shield_enabled = app.shield_enabled && !excepted;
     let blocked_count = app.blocked_count;
     let cookies_rejected = app.cookies_rejected;
     let loading = app.loading();
@@ -42,6 +43,8 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
                     format!("Error del motor web: {err}")
                 } else if let Some(notice) = &app.shield_notice {
                     format!("Chrust Shield: {notice}")
+                } else if let Some(notice) = &app.notice {
+                    notice.clone()
                 } else if loading {
                     format!("Cargando…  {}", truncate_title(&app.display_url(), 84))
                 } else {
@@ -60,7 +63,11 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
                             blocked_count, cookies_rejected
                         )
                     } else {
-                        "Protección desactivada".to_string()
+                        if excepted {
+                            "Protección desactivada en este sitio".to_string()
+                        } else {
+                            "Protección desactivada".to_string()
+                        }
                     };
                     let stats_color = if shield_enabled {
                         Color32::from_rgb(120, 170, 150)

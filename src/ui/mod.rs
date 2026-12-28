@@ -1,13 +1,16 @@
 //! Interfaz (egui). Un fichero por zona de la ventana.
 
 pub(crate) mod content;
+pub(crate) mod panels;
 pub(crate) mod settings;
 pub(crate) mod status;
+pub(crate) mod suggestions;
 pub(crate) mod tabstrip;
 pub(crate) mod toolbar;
 pub(crate) mod widgets;
 pub(crate) mod window;
 
+use crate::pages_internal::Page;
 use crate::settings::Settings;
 use crate::style::BORDER;
 use eframe::egui::{self, Stroke};
@@ -21,7 +24,8 @@ pub(crate) struct Actions {
     pub(crate) reload: bool,
     pub(crate) go_home: bool,
     pub(crate) toggle_shield: bool,
-    pub(crate) toggle_settings: bool,
+    pub(crate) toggle_bookmark: bool,
+    pub(crate) open_page: Option<Page>,
     pub(crate) new_settings: Option<Settings>,
     pub(crate) new_tab: bool,
     pub(crate) select_tab: Option<u64>,

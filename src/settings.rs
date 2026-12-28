@@ -42,6 +42,12 @@ pub(crate) struct Settings {
     /// Vacía: la página de inicio de Chrust.
     pub(crate) home_page: String,
     pub(crate) shield_enabled: bool,
+    /// Sitios en los que el bloqueador no actúa.
+    pub(crate) shield_exceptions: Vec<String>,
+    /// Vacía: la carpeta "Descargas" del usuario.
+    pub(crate) download_folder: String,
+    pub(crate) save_passwords: bool,
+    pub(crate) autofill: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +56,10 @@ impl Default for Settings {
             search_engine: SearchEngine::default(),
             home_page: String::new(),
             shield_enabled: true,
+            shield_exceptions: Vec::new(),
+            download_folder: String::new(),
+            save_passwords: true,
+            autofill: true,
         }
     }
 }
@@ -79,6 +89,8 @@ mod tests {
             search_engine: SearchEngine::Brave,
             home_page: "https://example.com".to_string(),
             shield_enabled: false,
+            shield_exceptions: vec!["example.com".to_string()],
+            ..Settings::default()
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);

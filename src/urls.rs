@@ -1,7 +1,8 @@
 //! Direcciones: interpretar lo que se escribe y convertir rutas a URL.
 
 use crate::settings::SearchEngine;
-use crate::{SETTINGS_URL, START_URL};
+use crate::pages_internal::Page;
+use crate::START_URL;
 use std::path::Path;
 
 pub(crate) fn is_web_url(url: &str) -> bool {
@@ -30,8 +31,8 @@ pub(crate) fn normalize_url(raw: &str, engine: SearchEngine) -> String {
     }
 
     let lower = trimmed.to_lowercase();
-    if lower == SETTINGS_URL {
-        return SETTINGS_URL.to_string();
+    if let Some(page) = Page::from_url(&lower) {
+        return page.url().to_string();
     }
     if lower.starts_with("chrust://") {
         return START_URL.to_string();
@@ -97,7 +98,11 @@ mod tests {
     fn paginas_internas() {
         assert_eq!(
             normalize_url("chrust://ajustes", SearchEngine::Google),
-            SETTINGS_URL
+            "chrust://ajustes"
+        );
+        assert_eq!(
+            normalize_url("chrust://Historial", SearchEngine::Google),
+            "chrust://historial"
         );
         assert_eq!(
             normalize_url("chrust://otra", SearchEngine::Google),
