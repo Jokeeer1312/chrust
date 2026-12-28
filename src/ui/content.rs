@@ -52,7 +52,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                                 .size(12.5),
                         );
                     });
-                } else if app.webview.is_none() {
+                } else if app.webview().is_none() {
                     ui.centered_and_justified(|ui| {
                         ui.spinner();
                     });

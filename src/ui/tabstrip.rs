@@ -1,19 +1,18 @@
-//! Fila superior: pestaña e interruptor de Chrust Shield.
+//! Fila superior: pestañas e interruptor de Chrust Shield.
 
 use super::widgets::{favicon_tile, paint_spinner, shield_pill, truncate_title};
 use super::{window, Actions};
 use crate::app::ChrustApp;
 use crate::style::*;
-use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense};
+use crate::SETTINGS_URL;
+use eframe::egui::{
+    self, Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense, Stroke,
+};
 
 pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) {
-    let time = ctx.input(|i| i.time);
-    let tab_title = truncate_title(app.display_title(), 46);
-    let (favicon_letter, favicon_color) = favicon_tile(app.display_url());
     let shield_enabled = app.shield_enabled;
     let blocked_count = app.blocked_count;
     let cookies_rejected = app.cookies_rejected;
-    let loading = app.loading && !app.settings_open;
     let shield_hover = match &app.shield_notice {
             Some(err) => format!("Aviso de Chrust Shield: {err}"),
             None => format!(
@@ -54,47 +53,6 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
                     Color32::WHITE,
                 );
 
-                // Pestaña activa (se funde con la barra de herramientas)
-                egui::Frame::none()
-                    .fill(PANEL_BG)
-                    .rounding(Rounding {
-                        nw: 10.0,
-                        ne: 10.0,
-                        sw: 0.0,
-                        se: 0.0,
-                    })
-                    .inner_margin(Margin {
-                        left: 11.0,
-                        right: 18.0,
-                        top: 6.0,
-                        bottom: 6.0,
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
-                            let (tile, _) =
-                                ui.allocate_exact_size(egui::vec2(18.0, 18.0), Sense::hover());
-                            if loading {
-                                paint_spinner(ui, tile.center(), 5.2, ACCENT_SOFT, time);
-                            } else {
-                                let p = ui.painter();
-                                p.rect_filled(tile, Rounding::same(5.0), favicon_color);
-                                p.text(
-                                    tile.center(),
-                                    Align2::CENTER_CENTER,
-                                    favicon_letter,
-                                    semibold_font(10.5),
-                                    Color32::WHITE,
-                                );
-                            }
-                            ui.label(
-                                RichText::new(tab_title.clone())
-                                    .font(semibold_font(13.0))
-                                    .color(TEXT),
-                            );
-                        });
-                    });
-
                 // Lado derecho: botones de ventana, versión e interruptor de Chrust Shield
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -115,7 +73,132 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
                     ) {
                         actions.toggle_shield = true;
                     }
+
+                    // Las pestañas ocupan lo que queda a la izquierda.
+                    ui.add_space(8.0);
+                    ui.with_layout(Layout::left_to_right(Align::Max), |ui| {
+                        tabs(app, ui, actions);
+                    });
                 });
             });
         });
+}
+
+const TAB_MAX_WIDTH: f32 = 220.0;
+const TAB_HEIGHT: f32 = 30.0;
+const PLUS_WIDTH: f32 = 28.0;
+
+/// Las pestañas (clic para cambiar, aspa o botón central para cerrar) y el "+".
+fn tabs(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let count = app.tabs.list.len() as f32;
+    let room = ui.available_width() - PLUS_WIDTH - 2.0 * count - 8.0;
+    let width = (room / count).clamp(1.0, TAB_MAX_WIDTH);
+    let time = ui.input(|i| i.time);
+
+    for (index, tab) in app.tabs.list.iter().enumerate() {
+        let active = index == app.tabs.active;
+        let (title, url) = if active && app.settings_open {
+            ("Ajustes", SETTINGS_URL)
+        } else {
+            (tab.title.as_str(), tab.url.as_str())
+        };
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(width, TAB_HEIGHT), Sense::click());
+        let hovered = ui.rect_contains_pointer(rect);
+        if active || hovered {
+            let rounding = Rounding {
+                nw: 10.0,
+                ne: 10.0,
+                sw: 0.0,
+                se: 0.0,
+            };
+            let fill = if active { PANEL_BG } else { SURFACE };
+            ui.painter().rect_filled(rect, rounding, fill);
+        }
+
+        // Muy estrechas solo enseñan el icono (y la activa, el aspa).
+        let show_close = width >= 64.0 && (active || hovered) || active && width >= 24.0;
+        let close_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 13.0, rect.center().y),
+            egui::vec2(18.0, 18.0),
+        );
+
+        if width >= 44.0 {
+            let tile = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 18.0, rect.center().y),
+                egui::vec2(18.0, 18.0),
+            );
+            if tab.loading && !(active && app.settings_open) {
+                paint_spinner(ui, tile.center(), 5.2, ACCENT_SOFT, time);
+            } else {
+                let (letter, color) = favicon_tile(url);
+                let painter = ui.painter();
+                painter.rect_filled(tile, Rounding::same(5.0), color);
+                painter.text(
+                    tile.center(),
+                    Align2::CENTER_CENTER,
+                    letter,
+                    semibold_font(10.5),
+                    Color32::WHITE,
+                );
+            }
+            let text_rect = egui::Rect::from_min_max(
+                egui::pos2(tile.right() + 7.0, rect.top()),
+                egui::pos2(
+                    if show_close {
+                        close_rect.left() - 2.0
+                    } else {
+                        rect.right() - 6.0
+                    },
+                    rect.bottom(),
+                ),
+            );
+            ui.painter().with_clip_rect(text_rect).text(
+                text_rect.left_center(),
+                Align2::LEFT_CENTER,
+                truncate_title(title, 46),
+                semibold_font(13.0),
+                if active { TEXT } else { MUTED },
+            );
+        }
+
+        let mut closed = response.middle_clicked();
+        if show_close {
+            let close = ui.interact(close_rect, ui.id().with(("close", tab.id)), Sense::click());
+            if close.hovered() {
+                ui.painter()
+                    .rect_filled(close_rect, Rounding::same(5.0), SURFACE_HOVER);
+            }
+            let stroke = Stroke::new(1.0_f32, if close.hovered() { TEXT } else { MUTED });
+            let c = close_rect.center();
+            for dx in [-3.5, 3.5] {
+                ui.painter()
+                    .line_segment([c + egui::vec2(-dx, -3.5), c + egui::vec2(dx, 3.5)], stroke);
+            }
+            closed |= close.clicked();
+        }
+
+        if closed {
+            actions.close_tab = Some(tab.id);
+        } else if response.clicked() {
+            actions.select_tab = Some(tab.id);
+        }
+        response.on_hover_text(title);
+    }
+
+    let (rect, plus) = ui.allocate_exact_size(egui::vec2(PLUS_WIDTH, TAB_HEIGHT), Sense::click());
+    if plus.hovered() {
+        ui.painter()
+            .rect_filled(rect.shrink(2.0), Rounding::same(8.0), SURFACE);
+    }
+    let stroke = Stroke::new(1.3_f32, TEXT);
+    let c = rect.center();
+    ui.painter()
+        .line_segment([c - egui::vec2(5.0, 0.0), c + egui::vec2(5.0, 0.0)], stroke);
+    ui.painter()
+        .line_segment([c - egui::vec2(0.0, 5.0), c + egui::vec2(0.0, 5.0)], stroke);
+    if plus.on_hover_text("Nueva pestaña (Ctrl+T)").clicked() {
+        actions.new_tab = true;
+    }
 }

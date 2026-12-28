@@ -10,7 +10,7 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
     let shield_enabled = app.shield_enabled;
     let blocked_count = app.blocked_count;
     let cookies_rejected = app.cookies_rejected;
-    let loading = app.loading && !app.settings_open;
+    let loading = app.loading();
 
     // ---------- Barra de estado (abajo) ----------
     let status_resp = egui::TopBottomPanel::bottom("status")

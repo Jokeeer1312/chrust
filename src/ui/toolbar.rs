@@ -12,7 +12,7 @@ use eframe::egui::{
 pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actions) -> egui::Rect {
     let is_https = app.display_url().starts_with("https://");
     // El estado de los botones se pregunta al motor en cada fotograma.
-    let (can_go_back, can_go_forward) = match app.webview.as_ref() {
+    let (can_go_back, can_go_forward) = match app.webview() {
         Some(webview) => (
             webview.can_go_back().unwrap_or(false),
             webview.can_go_forward().unwrap_or(false),

@@ -23,6 +23,9 @@ pub(crate) struct Actions {
     pub(crate) toggle_shield: bool,
     pub(crate) toggle_settings: bool,
     pub(crate) new_settings: Option<Settings>,
+    pub(crate) new_tab: bool,
+    pub(crate) select_tab: Option<u64>,
+    pub(crate) close_tab: Option<u64>,
 }
 
 /// Líneas que separan las barras del área de la página.

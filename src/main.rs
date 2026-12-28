@@ -8,8 +8,11 @@ mod app;
 mod blocker;
 mod engine;
 mod pages;
+mod session;
 mod settings;
+mod shortcuts;
 mod style;
+mod tabs;
 mod ui;
 mod urls;
 
