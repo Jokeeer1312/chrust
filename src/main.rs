@@ -21,6 +21,8 @@ use eframe::egui;
 use std::sync::Arc;
 use style::app_icon;
 
+/// La de `Cargo.toml`: es el único sitio donde se cambia.
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const START_URL: &str = "chrust://inicio";
 pub(crate) const SETTINGS_URL: &str = "chrust://ajustes";
 

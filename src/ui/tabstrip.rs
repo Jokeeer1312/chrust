@@ -4,7 +4,7 @@ use super::widgets::{favicon_tile, paint_spinner, shield_pill, truncate_title};
 use super::{window, Actions};
 use crate::app::ChrustApp;
 use crate::style::*;
-use crate::SETTINGS_URL;
+use crate::{SETTINGS_URL, VERSION};
 use eframe::egui::{
     self, Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense, Stroke,
 };
@@ -60,7 +60,7 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) 
                     ui.add_space(8.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(
-                        RichText::new("v0.1")
+                        RichText::new(format!("v{VERSION}"))
                             .font(semibold_font(11.0))
                             .color(MUTED.gamma_multiply(0.75)),
                     );

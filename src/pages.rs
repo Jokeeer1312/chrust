@@ -3,6 +3,7 @@ use crate::settings::SearchEngine;
 /// Página de inicio con el formulario apuntando al buscador elegido.
 pub fn start_page_html(engine: SearchEngine) -> String {
     START_PAGE_HTML
+        .replace("{{VERSION}}", crate::VERSION)
         .replace("https://www.google.com/search", engine.search_url())
         .replace(
             "Busca en Google o escribe una dirección…",
@@ -280,7 +281,7 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
       </svg>
     </div>
     <div class="wordmark">chrust<span>.</span></div>
-    <div class="ver">v0.1</div>
+    <div class="ver">v{{VERSION}}</div>
   </div>
 
   <h1 class="hero">Navega rápido, <em>sin ruido.</em></h1>
@@ -320,3 +321,15 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
 </main>
 </body>
 </html>"##;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_pagina_de_inicio_ensena_la_version() {
+        let html = start_page_html(SearchEngine::Google);
+        assert!(html.contains(&format!("v{}", crate::VERSION)));
+        assert!(!html.contains("{{VERSION}}"));
+    }
+}
