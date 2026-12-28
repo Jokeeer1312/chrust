@@ -6,6 +6,7 @@ use crate::data::{self, Bookmarks, DownloadList, History, Suggestion};
 use crate::pages_internal::Page;
 use crate::profile::{self, ClearOptions};
 use crate::system;
+use crate::favicons::Favicons;
 use crate::engine::{build_view, wry_rect, Event, Factory, ShieldRuntime};
 use crate::session::{Session, SessionTab};
 use crate::settings::{Appearance, Settings};
@@ -13,7 +14,7 @@ use crate::shortcuts::{self, Command};
 use crate::style::{app_icon, configure_style, follow_theme};
 use crate::tabs::{Tab, Tabs};
 use crate::ui::{self, Actions};
-use crate::urls::{normalize_url, path_to_file_url};
+use crate::urls::{host_of, normalize_url, path_to_file_url};
 use crate::{pages, START_URL};
 use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -66,6 +67,7 @@ pub(crate) struct ChrustApp {
     saved_session: Session,
 
     pub(crate) data_root: PathBuf,
+    pub(crate) icons: Favicons,
     pub(crate) history: History,
     pub(crate) history_dirty: bool,
     pub(crate) history_saved: Instant,
@@ -176,6 +178,7 @@ impl ChrustApp {
             start_path,
             session_path,
             saved_session: session,
+            icons: Favicons::new(data_root.join("favicons")),
             data_root,
             history,
             history_dirty: false,
@@ -317,6 +320,14 @@ impl ChrustApp {
                             download.close_tab = Some(id);
                         }
                         self.switch_tab(|tabs| tabs.activate(opener));
+                    }
+                }
+                Event::Favicon(id, url, png) => {
+                    let texture = self.icons.store(ctx, &url, &png);
+                    let tab = self.tabs.list.iter_mut().find(|tab| tab.id == id);
+                    // Si ya va por otro sitio, el icono llega tarde.
+                    if let Some(tab) = tab.filter(|tab| host_of(&tab.url) == host_of(&url)) {
+                        tab.icon = texture;
                     }
                 }
                 Event::Cleared(ok) => {
@@ -695,6 +706,9 @@ impl ChrustApp {
             if let Some(url) = url {
                 tab.last_observed_url = url.clone();
                 if tab.url != url {
+                    if host_of(&tab.url) != host_of(&url) {
+                        tab.icon = None;
+                    }
                     tab.url = url.clone();
                     if is_active && !self.address_dirty && self.page.is_none() {
                         self.address = url;

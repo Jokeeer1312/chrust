@@ -2,6 +2,7 @@
 
 use crate::engine::{SharedNav, View};
 use crate::START_URL;
+use eframe::egui::TextureHandle;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -15,6 +16,10 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     pub(crate) title: String,
     pub(crate) loading: bool,
+    /// El que ha dado la página; si falta, vale el guardado de su sitio.
+    pub(crate) icon: Option<TextureHandle>,
+    /// Hay que cargarla aunque no esté a la vista (abierta en segundo plano).
+    pub(crate) preload: bool,
     /// Estado que escriben los callbacks de su WebView2.
     pub(crate) shared: Arc<Mutex<SharedNav>>,
     /// `None` hasta que se muestra: las restauradas no se cargan de golpe.
@@ -43,6 +48,8 @@ impl Tab {
             recorded: String::new(),
             committed: false,
             loading: false,
+            icon: None,
+            preload: false,
             shared: Arc::default(),
             view: None,
             suppress_poll_until: None,

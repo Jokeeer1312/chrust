@@ -10,6 +10,17 @@ pub(crate) fn is_web_url(url: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// Sitio de una web, con el puerto si lo lleva y sin `www.`.
+pub(crate) fn host_of(url: &str) -> Option<String> {
+    if !is_web_url(url) {
+        return None;
+    }
+    let authority = url.split("://").nth(1)?.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    (!host.is_empty()).then(|| host.to_string())
+}
+
 pub(crate) fn path_to_file_url(path: &Path) -> String {
     let normalized = path.to_string_lossy().replace('\\', "/");
     let mut url = String::from("file:///");
@@ -92,6 +103,16 @@ mod tests {
             normalize_url("example.com", SearchEngine::Bing),
             "https://example.com"
         );
+    }
+
+    #[test]
+    fn sitio_de_una_direccion() {
+        let host = |url| host_of(url).unwrap_or_default();
+        assert_eq!(host("https://www.Example.com/a?b"), "example.com");
+        assert_eq!(host("http://localhost:8080"), "localhost:8080");
+        assert_eq!(host("https://user:clave@example.com/"), "example.com");
+        assert_eq!(host_of("chrust://inicio"), None);
+        assert_eq!(host_of("https://"), None);
     }
 
     #[test]

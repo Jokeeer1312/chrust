@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2WebResourceRequest,
-    ICoreWebView2_4, ICoreWebView2WebResourceRequestedEventArgs,
+    ICoreWebView2_15, ICoreWebView2_4, ICoreWebView2WebResourceRequestedEventArgs,
+    COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
     COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT,
@@ -30,9 +31,11 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler,
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler, WebResourceRequestedEventHandler,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
+    FaviconChangedEventHandler, GetFaviconCompletedHandler, WebResourceRequestedEventHandler,
     WindowCloseRequestedEventHandler,
 };
+use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
 };
@@ -114,6 +117,8 @@ pub(crate) enum Event {
     Problem(String),
     /// Ha empezado una descarga en la pestaña indicada.
     Download(u64, ICoreWebView2DownloadOperation),
+    /// Icono de una pestaña: dirección de la página y PNG.
+    Favicon(u64, String, Vec<u8>),
     /// WebView2 ha terminado de borrar datos.
     Cleared(bool),
 }
@@ -275,6 +280,8 @@ pub(crate) fn build_view(
     if let Err(err) = install_downloads(&webview, factory, id) {
         problems_late(factory, format!("descargas: {err}"));
     }
+    // Sin iconos se puede navegar: con un WebView2 antiguo no se avisa.
+    let _ = install_favicons(&webview, factory, id);
     let (passwords, forms) = factory.autofill.get();
     if let Err(err) = profile::set_autofill(&webview.webview(), passwords, forms) {
         problems_late(factory, err);
@@ -293,6 +300,67 @@ pub(crate) fn build_view(
 
 fn problems_late(factory: &Factory, text: String) {
     factory.send(Event::Problem(text));
+}
+
+/// Pide el icono de la página, en PNG, cada vez que cambia.
+fn install_favicons(
+    webview: &WebView,
+    factory: &Rc<Factory>,
+    id: u64,
+) -> windows_core::Result<()> {
+    let factory = factory.clone();
+    let handler = FaviconChangedEventHandler::create(Box::new(move |core, _| {
+        let Some(core) = core else {
+            return Ok(());
+        };
+        let mut url = PWSTR::null();
+        unsafe {
+            core.Source(&mut url)?;
+        }
+        let url = take_pwstr(url);
+        let factory = factory.clone();
+        let done = GetFaviconCompletedHandler::create(Box::new(move |result, stream| {
+            if let (Ok(()), Some(stream)) = (result, stream) {
+                let png = read_stream(&stream);
+                if !png.is_empty() {
+                    factory.send(Event::Favicon(id, url, png));
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            core.cast::<ICoreWebView2_15>()?
+                .GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done)
+        }
+    }));
+    let mut token: i64 = 0;
+    unsafe {
+        webview
+            .webview()
+            .cast::<ICoreWebView2_15>()?
+            .add_FaviconChanged(&handler, &mut token)
+    }
+}
+
+/// Lee el flujo entero, con un tope por si acaso.
+fn read_stream(stream: &IStream) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 8192];
+    while data.len() < 1024 * 1024 {
+        let mut read = 0u32;
+        let result = unsafe {
+            stream.Read(
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                Some(&mut read),
+            )
+        };
+        if result.is_err() || read == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..read as usize]);
+    }
+    data
 }
 
 /// wry acepta las descargas sin enseñar nada: aquí se recogen para la lista.

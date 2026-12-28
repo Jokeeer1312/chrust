@@ -9,6 +9,7 @@ mod app_data;
 mod blocker;
 mod data;
 mod engine;
+mod favicons;
 mod pages;
 mod pages_internal;
 mod profile;
