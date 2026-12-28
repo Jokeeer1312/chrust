@@ -25,6 +25,8 @@ pub(crate) enum Link {
     Downloads,
     /// Editar el último marcador.
     LastBookmark,
+    /// Reiniciar para instalar la actualización.
+    Restart,
 }
 
 impl Notice {
@@ -72,7 +74,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
             let icon = match notice.link {
                 Some(Link::Downloads) => ICON_DOWNLOAD,
                 Some(Link::LastBookmark) => ICON_STAR_FULL,
-                None => ICON_INFO,
+                Some(Link::Restart) | None => ICON_INFO,
             };
             let center = rect.left_center() + egui::vec2(24.0, 0.0);
             icon_text(ui, center, icon, 14.0, pal().accent);
@@ -88,6 +90,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 let label = match link {
                     Link::Downloads => "Ver descargas",
                     Link::LastBookmark => "Editar",
+                    Link::Restart => "Reiniciar",
                 };
                 let area = Rect::from_min_size(
                     egui::pos2(end + 8.0, rect.top()),
@@ -106,6 +109,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 if response.clicked() {
                     close = true;
                     match link {
+                        Link::Restart => actions.restart_to_update = true,
                         Link::Downloads if app.page == Some(Page::Downloads) => {}
                         Link::Downloads => actions.open_page = Some(Page::Downloads),
                         Link::LastBookmark => {

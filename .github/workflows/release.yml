@@ -1,0 +1,57 @@
+# Al subir una etiqueta vX.Y.Z compila, prueba, empaqueta con Velopack y publica
+# la release. Las copias instaladas de Chrust se actualizan desde ahí.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      # La misma que la de la librería en Cargo.lock.
+      VPK_VERSION: "1.2.161"
+      REPO_URL: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar que la etiqueta coincide con Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+
+      - name: Reunir los ficheros
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/chrust.exe target/release/WebView2Loader.dll LICENSE dist/
+
+      - name: Instalar vpk
+        run: dotnet tool install -g vpk --version $env:VPK_VERSION
+
+      # Para generar la actualización por diferencias. La primera vez no hay nada.
+      - name: Bajar la release anterior
+        continue-on-error: true
+        run: vpk download github --repoUrl $env:REPO_URL --token ${{ secrets.GITHUB_TOKEN }}
+
+      # El identificador es la carpeta de instalación (%LOCALAPPDATA%\Chrust) y no
+      # puede coincidir con la de los datos (ChrustBrowser) ni cambiar después.
+      - name: Empaquetar
+        run: >
+          vpk pack --packId Chrust --packTitle Chrust --packVersion $env:VERSION
+          --packDir dist --mainExe chrust.exe --icon assets/chrust.ico
+
+      - name: Publicar
+        run: >
+          vpk upload github --repoUrl $env:REPO_URL --publish
+          --releaseName "Chrust $env:VERSION" --tag $env:GITHUB_REF_NAME
+          --token ${{ secrets.GITHUB_TOKEN }}

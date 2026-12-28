@@ -50,6 +50,8 @@ pub(crate) struct Actions {
     pub(crate) close_other_tabs: Option<u64>,
     pub(crate) duplicate_tab: Option<u64>,
     pub(crate) move_tab: Option<(usize, usize)>,
+    pub(crate) check_updates: bool,
+    pub(crate) restart_to_update: bool,
 }
 
 /// Dónde caería lo que se arrastra: el hueco más cercano al ratón entre las

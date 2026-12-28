@@ -20,6 +20,7 @@ use crate::ui::column::Column;
 use crate::ui::notice::{Link, Notice};
 use crate::ui::settings::Section;
 use crate::ui::{self, Actions};
+use crate::updates::Updates;
 use crate::urls::{host_of, normalize_url, path_to_file_url};
 use crate::{pages, START_URL};
 use eframe::egui;
@@ -104,6 +105,7 @@ pub(crate) struct ChrustApp {
     pub(crate) notice: Option<Notice>,
     /// Lo que enseña la columna de la derecha, si está abierta.
     pub(crate) column: Option<Column>,
+    pub(crate) updates: Updates,
 }
 
 impl ChrustApp {
@@ -226,7 +228,9 @@ impl ChrustApp {
             folder_picker: None,
             notice: None,
             column: None,
+            updates: Updates::default(),
         };
+        app.updates.check(&cc.egui_ctx);
         apply_appearance(&cc.egui_ctx, app.settings.appearance);
         follow_theme(&cc.egui_ctx);
         if app.tabs.list.is_empty() {
@@ -961,6 +965,21 @@ impl ChrustApp {
         }
     }
 
+    // ---------- Actualizaciones ----------
+
+    fn restart_to_update(&mut self, ctx: &egui::Context) {
+        if !self.active_downloads.is_empty() {
+            let text = "Espera a que terminen las descargas para reiniciar.";
+            self.notice = Some(text.to_string().into());
+            return;
+        }
+        self.save_session();
+        if self.updates.apply_on_exit() {
+            // `on_exit` guarda el historial y las descargas.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     // ---------- Sesión ----------
 
     fn save_session(&mut self) {
@@ -1005,6 +1024,10 @@ impl eframe::App for ChrustApp {
             self.close_tab(id, ctx);
         }
         self.poll_folder_picker();
+        if let Some(version) = self.updates.poll() {
+            let text = format!("Chrust {version} está listo para instalar");
+            self.notice = Some(Notice::with_link(&text, Link::Restart));
+        }
         self.show_active_tab();
         self.blocked_count = self.shield.blocked_count();
         self.cookies_rejected = self.shield.cookies_rejected_count();
@@ -1048,7 +1071,17 @@ impl eframe::App for ChrustApp {
             close_other_tabs,
             duplicate_tab,
             move_tab,
+            check_updates,
+            restart_to_update,
         } = actions;
+
+        // ---------- Actualizaciones ----------
+        if check_updates {
+            self.updates.check(ctx);
+        }
+        if restart_to_update {
+            self.restart_to_update(ctx);
+        }
 
         // ---------- Columna de la derecha ----------
         let leaving = go_home

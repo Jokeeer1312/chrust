@@ -27,6 +27,7 @@ páginas son las de WebView2 (Chromium).
 - **Borrado de datos** de navegación por periodo y por tipo.
 - **Buscador a elegir:** Google, DuckDuckGo, Bing o Brave Search.
 - **Tema claro y oscuro**, según Windows o fijado en ajustes.
+- **Actualizaciones automáticas** de las copias instaladas.
 - Zoom, buscar en la página, imprimir y permisos de cámara, micrófono y
   ubicación.
 
@@ -38,8 +39,12 @@ páginas son las de WebView2 (Chromium).
 
 ## Instalación
 
-No hay instalador. Deja `chrust.exe` y `WebView2Loader.dll` en la misma carpeta
-y abre `chrust.exe`.
+Descarga `Chrust-win-Setup.exe` de la
+[última release](https://github.com/Jokeeer1312/chrust/releases/latest) y
+ejecútalo. Se instala en `%LOCALAPPDATA%\Chrust` sin pedir permisos de
+administrador y se actualiza solo: busca versiones nuevas al abrirse, las
+descarga y ofrece reiniciar. El ejecutable no está firmado, así que Windows
+puede avisar la primera vez.
 
 ## Compilar
 
@@ -62,6 +67,18 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 ```
 
 Las pruebas se ejecutan en Windows con `cargo test`.
+
+## Publicar una versión
+
+Sube el número en `Cargo.toml`, haz commit y sube una etiqueta igual:
+
+```sh
+git tag v0.6.0
+git push origin main v0.6.0
+```
+
+GitHub Actions compila, prueba, empaqueta con
+[Velopack](https://velopack.io/) y publica la release.
 
 ## Atajos de teclado
 

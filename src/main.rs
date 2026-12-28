@@ -20,6 +20,7 @@ mod style;
 mod system;
 mod tabs;
 mod ui;
+mod updates;
 mod urls;
 
 use app::ChrustApp;
@@ -32,6 +33,10 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const START_URL: &str = "chrust://inicio";
 
 fn main() -> eframe::Result<()> {
+    // Lo primero: atiende las llamadas del instalador (que terminan aquí) y
+    // aplica una actualización ya descargada.
+    velopack::VelopackApp::build().run();
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Chrust Browser")

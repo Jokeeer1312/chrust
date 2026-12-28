@@ -11,6 +11,7 @@ use crate::app::ChrustApp;
 use crate::profile::ClearOptions;
 use crate::settings::{Appearance, SearchEngine, Settings};
 use crate::style::*;
+use crate::updates::Status;
 use crate::system;
 use crate::VERSION;
 use eframe::egui::{
@@ -70,7 +71,7 @@ pub(crate) fn show(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions
             Section::Autofill => autofill(app, ui, &mut settings, &chosen),
             Section::Downloads => downloads(app, ui, &mut settings),
             Section::Clear => clear_data(app, ui),
-            Section::About => about(app, ui),
+            Section::About => about(app, ui, actions),
         }
         if let Some(err) = &app.settings_error {
             ui.label(RichText::new(err).color(pal().accent));
@@ -327,7 +328,7 @@ fn downloads(app: &mut ChrustApp, ui: &mut egui::Ui, settings: &mut Settings) {
     });
 }
 
-fn about(app: &ChrustApp, ui: &mut egui::Ui) {
+fn about(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
     heading(ui, "Acerca de Chrust", "");
     card(ui, |ui| {
         let (rect, _) =
@@ -353,6 +354,33 @@ fn about(app: &ChrustApp, ui: &mut egui::Ui) {
             None => "Microsoft WebView2".to_string(),
         };
         control_row(ui, "Motor de páginas", &engine, 0.0, |_| {});
+        divider(ui);
+        update_row(app, ui, actions);
+    });
+}
+
+fn update_row(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
+    let detail = match &app.updates.status {
+        Status::Idle => "Se buscan al abrir Chrust.".to_string(),
+        Status::Checking => "Buscando…".to_string(),
+        Status::UpToDate => "Tienes la última versión.".to_string(),
+        Status::Downloading(version) => format!("Descargando la {version}…"),
+        Status::Ready(info) => {
+            format!("La {} está lista.", info.TargetFullRelease.Version)
+        }
+        Status::NotInstalled => {
+            "Esta copia no está instalada: usa el instalador de GitHub.".to_string()
+        }
+        Status::Failed(err) => format!("No se pudo actualizar: {err}"),
+    };
+    let ready = matches!(app.updates.status, Status::Ready(_));
+    control_row(ui, "Actualizaciones", &detail, 160.0, |ui| {
+        if ready {
+            actions.restart_to_update |= button(ui, "Reiniciar", Kind::Primary, true);
+        } else {
+            let idle = !app.updates.busy();
+            actions.check_updates |= button(ui, "Buscar ahora", Kind::Plain, idle);
+        }
     });
 }
 
