@@ -221,8 +221,15 @@ fn shield(app: &ChrustApp, ui: &mut egui::Ui, settings: &mut Settings) {
         switch_row(
             ui,
             "Bloquear anuncios y rastreadores",
-            "También rechaza los avisos de cookies.",
+            "",
             &mut settings.shield_enabled,
+        );
+        divider(ui);
+        switch_row(
+            ui,
+            "Rechazar avisos de cookies",
+            "Pulsa «Rechazar» por ti. Solo actúa con el bloqueador encendido.",
+            &mut settings.reject_cookies,
         );
         divider(ui);
         let detail = format!(

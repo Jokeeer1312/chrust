@@ -152,7 +152,7 @@ fn shield(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
     }
     ui.add_space(4.0);
     ui.label(
-        RichText::new("Bloquea anuncios y rastreadores y rechaza los avisos de cookies. Al cambiarlo se recarga la página.")
+        RichText::new("Bloquea anuncios y rastreadores. Al cambiarlo se recarga la página.")
             .size(12.0)
             .color(pal().muted),
     );

@@ -1,6 +1,6 @@
 //! Motor web: WebView2, estado compartido con sus callbacks y enganche del bloqueador.
 
-use crate::blocker::{is_excepted, script_with_exceptions, Blocker, ResourceKind};
+use crate::blocker::{is_excepted, script_for, script_with_exceptions, Blocker, ResourceKind};
 use crate::profile;
 use crate::style::pal;
 use crate::shortcuts::{command_for, Command};
@@ -62,6 +62,7 @@ pub(crate) struct ShieldRuntime {
     pub(crate) enabled: AtomicBool,
     pub(crate) blocked: AtomicU64,
     pub(crate) cookies_rejected: AtomicU64,
+    pub(crate) reject_cookies: AtomicBool,
     pub(crate) rules: Blocker,
     /// Sitios en los que no actúa.
     pub(crate) exceptions: Mutex<Vec<String>>,
@@ -73,6 +74,7 @@ impl ShieldRuntime {
             enabled: AtomicBool::new(true),
             blocked: AtomicU64::new(0),
             cookies_rejected: AtomicU64::new(0),
+            reject_cookies: AtomicBool::new(true),
             rules: Blocker::with_default_rules(),
             exceptions: Mutex::default(),
         }
@@ -645,8 +647,12 @@ fn register_shield_script(
     core: &ICoreWebView2,
     shield: &Arc<ShieldRuntime>,
 ) -> Result<String, String> {
-    let script = HSTRING::from(script_with_exceptions(
+    let rules = script_for(
         &shield.rules.init_script,
+        shield.reject_cookies.load(Ordering::Relaxed),
+    );
+    let script = HSTRING::from(script_with_exceptions(
+        &rules,
         &shield.exceptions(),
     ));
     let core_for_op = core.clone();

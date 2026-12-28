@@ -65,6 +65,8 @@ pub(crate) struct Settings {
     pub(crate) shield_enabled: bool,
     /// Sitios en los que el bloqueador no actúa.
     pub(crate) shield_exceptions: Vec<String>,
+    /// Rechazar los avisos de cookies (solo con el bloqueador encendido).
+    pub(crate) reject_cookies: bool,
     /// Vacía: la carpeta "Descargas" del usuario.
     pub(crate) download_folder: String,
     pub(crate) save_passwords: bool,
@@ -84,6 +86,7 @@ impl Default for Settings {
             home_page: String::new(),
             shield_enabled: true,
             shield_exceptions: Vec::new(),
+            reject_cookies: true,
             download_folder: String::new(),
             save_passwords: true,
             autofill: true,

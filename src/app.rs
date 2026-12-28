@@ -138,6 +138,9 @@ impl ChrustApp {
             .enabled
             .store(settings.shield_enabled, Ordering::Relaxed);
         let shield_enabled = shield.is_enabled();
+        shield
+            .reject_cookies
+            .store(settings.reject_cookies, Ordering::Relaxed);
         if let Ok(mut exceptions) = shield.exceptions.lock() {
             exceptions.clone_from(&settings.shield_exceptions);
         }
@@ -569,7 +572,8 @@ impl ChrustApp {
             }
         }
         let shield_changed = settings.shield_enabled != self.shield.is_enabled()
-            || settings.shield_exceptions != self.settings.shield_exceptions;
+            || settings.shield_exceptions != self.settings.shield_exceptions
+            || settings.reject_cookies != self.settings.reject_cookies;
         self.settings = settings;
         if start_changed {
             self.refresh_start_page();
@@ -614,6 +618,9 @@ impl ChrustApp {
     fn refresh_shield(&mut self) {
         let enabled = self.settings.shield_enabled;
         self.shield.enabled.store(enabled, Ordering::Relaxed);
+        self.shield
+            .reject_cookies
+            .store(self.settings.reject_cookies, Ordering::Relaxed);
         if let Ok(mut exceptions) = self.shield.exceptions.lock() {
             exceptions.clone_from(&self.settings.shield_exceptions);
         }

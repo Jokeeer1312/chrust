@@ -1116,6 +1116,18 @@ const COOKIE_SCRIPT_JS: &str = r##"
   }
 "##;
 
+/// La línea que pone en marcha el auto-rechazo de cookies.
+const COOKIE_CALL: &str = "  try { chrustShieldCookies(); } catch (e) {}\n";
+
+/// El script de inicialización, con o sin el auto-rechazo de cookies.
+pub fn script_for(script: &str, reject_cookies: bool) -> String {
+    if reject_cookies {
+        script.to_string()
+    } else {
+        script.replace(COOKIE_CALL, "")
+    }
+}
+
 fn build_init_script(
     generic_selectors: &[String],
     domain_selectors: &[(Vec<String>, Vec<String>)],
@@ -1164,7 +1176,7 @@ fn build_init_script(
         yt_hosts
     ));
     script.push_str(COOKIE_SCRIPT_JS);
-    script.push_str("  try { chrustShieldCookies(); } catch (e) {}\n");
+    script.push_str(COOKIE_CALL);
     script.push_str("})();\n");
     script
 }
@@ -1539,5 +1551,14 @@ mod tests {
         assert!(!is_excepted("chrust://inicio", &sites));
         assert_eq!(script_with_exceptions("x();", &[]), "x();");
         assert!(script_with_exceptions("x();", &sites).contains("\"example.com\""));
+    }
+
+    #[test]
+    fn el_rechazo_de_cookies_se_puede_apagar() {
+        let script = &Blocker::with_default_rules().init_script;
+        assert!(script_for(script, true).contains(COOKIE_CALL));
+        let without = script_for(script, false);
+        assert!(!without.contains(COOKIE_CALL));
+        assert_eq!(without.len() + COOKIE_CALL.len(), script.len());
     }
 }
