@@ -4,6 +4,7 @@ use crate::settings::SearchEngine;
 pub struct Tile {
     pub url: String,
     pub title: String,
+    pub site: String,
     /// Ruta de su icono, relativa a la página.
     pub icon: Option<String>,
 }
@@ -30,12 +31,15 @@ fn tiles_html(tiles: &[Tile]) -> String {
             }
         };
         html.push_str(&format!(
-            r#"<a href="{}" title="{title}"><span>{icon}</span><em>{title}</em></a>"#,
-            escape(&tile.url)
+            r#"<div><a href="{}" title="{title}"><span>{icon}</span><em>{title}</em></a><button data-sitio="{}" title="Quitar" aria-label="Quitar {title}">{CROSS}</button></div>"#,
+            escape(&tile.url),
+            escape(&tile.site)
         ));
     }
     html
 }
+
+const CROSS: &str = r#"<svg width="8" height="8" viewBox="0 0 8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1 1 7 7M7 1 1 7"/></svg>"#;
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -78,12 +82,24 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
   input::placeholder { color: var(--muted); }
   nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
         width: min(610px, 100%); }
-  nav a { width: 116px; padding: 14px 8px 12px; border-radius: 14px; text-align: center;
+  nav div { position: relative; width: 116px; }
+  nav a { display: block; padding: 14px 8px 12px; border-radius: 14px; text-align: center;
           color: var(--text); text-decoration: none; outline: none; }
-  nav a:hover, nav a:focus-visible { background: var(--field); }
+  nav div:hover a, nav a:focus-visible { background: var(--field); }
   nav span { display: flex; align-items: center; justify-content: center; width: 48px;
              height: 48px; margin: 0 auto 9px; border-radius: 50%; background: var(--field); }
-  nav a:hover span { background: var(--hover); }
+  nav div:hover span { background: var(--hover); }
+  button { font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; }
+  nav button { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0;
+               border-radius: 50%; opacity: 0; }
+  nav div:hover button, nav button:focus-visible { opacity: 1; }
+  nav button:hover { background: var(--border); color: var(--text); }
+  #aviso { position: fixed; left: 24px; bottom: 20px; padding: 11px 8px 11px 18px; font-size: 13px;
+           border: 1px solid var(--border); border-radius: 22px; background: var(--field); }
+  #aviso button { color: var(--accent); font-weight: 600; padding: 2px 10px; }
+  #personalizar { position: fixed; right: 24px; bottom: 20px; padding: 9px 16px; font-size: 13px;
+                  border-radius: 20px; }
+  #personalizar:hover { background: var(--field); color: var(--text); }
   nav img { width: 24px; height: 24px; object-fit: contain; }
   nav b { font-size: 18px; font-weight: 600; color: var(--accent); }
   nav em { display: block; overflow: hidden; font-size: 12.5px; font-style: normal;
@@ -106,6 +122,27 @@ const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
     <input type="search" name="q" placeholder="Busca en {{BUSCADOR}}" autofocus aria-label="Buscar">
   </form>
   <nav aria-label="Accesos">{{ACCESOS}}</nav>
+  <div id="aviso" role="status" hidden>Acceso quitado <button id="deshacer">Deshacer</button></div>
+  <button id="personalizar">Personalizar</button>
+<script>
+  // Chrust recarga la página al quitar un acceso: el aviso se recuerda aparte.
+  const pedir = orden => window.chrome.webview.postMessage("chrust-inicio:" + orden);
+  const aviso = document.getElementById("aviso");
+  if (sessionStorage.getItem("quitado")) {
+    sessionStorage.removeItem("quitado");
+    aviso.hidden = false;
+    setTimeout(() => { aviso.hidden = true; }, 8000);
+  }
+  document.querySelector("nav").addEventListener("click", evento => {
+    const boton = evento.target.closest("button");
+    if (!boton) return;
+    sessionStorage.setItem("quitado", "1");
+    boton.parentElement.remove();
+    pedir("quitar:" + boton.dataset.sitio);
+  });
+  document.getElementById("deshacer").addEventListener("click", () => pedir("deshacer"));
+  document.getElementById("personalizar").addEventListener("click", () => pedir("personalizar"));
+</script>
 </body>
 </html>"##;
 
@@ -126,10 +163,13 @@ mod tests {
         let tile = Tile {
             url: "https://a.example/?a=1&b=\"><script>".to_string(),
             title: "<script>alert('x')</script>".to_string(),
+            site: "a.example".to_string(),
             icon: None,
         };
         let html = start_page_html(SearchEngine::Google, &[tile]);
-        assert!(!html.contains("<script>"));
+        // El único script es el de la propia página.
+        assert_eq!(html.matches("<script>").count(), 1);
+        assert!(html.contains(r#"data-sitio="a.example""#));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("<b>S</b>"));
     }

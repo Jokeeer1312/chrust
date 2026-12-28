@@ -8,7 +8,9 @@ use crate::pages_internal::Page;
 use crate::profile::{self, ClearOptions};
 use crate::system;
 use crate::favicons::Favicons;
-use crate::engine::{build_view, engine_version, wry_rect, Event, Factory, ShieldRuntime};
+use crate::engine::{
+    build_view, engine_version, wry_rect, Event, Factory, ShieldRuntime, StartRequest,
+};
 use crate::session::{Session, SessionTab};
 use crate::settings::{Appearance, Settings};
 use crate::shortcuts::{self, Command};
@@ -139,7 +141,11 @@ impl ChrustApp {
         if let Ok(mut exceptions) = shield.exceptions.lock() {
             exceptions.clone_from(&settings.shield_exceptions);
         }
-        let factory = Rc::new(Factory::new(shield.clone(), cc.egui_ctx.clone()));
+        let factory = Rc::new(Factory::new(
+            shield.clone(),
+            cc.egui_ctx.clone(),
+            home_file_url.clone(),
+        ));
 
         factory
             .autofill
@@ -376,6 +382,7 @@ impl ChrustApp {
                         tab.icon = texture;
                     }
                 }
+                Event::Start(request) => self.run_start_request(request),
                 Event::Cleared(ok) => {
                     self.clear_status = Some(if ok {
                         "Datos borrados.".to_string()
@@ -538,7 +545,8 @@ impl ChrustApp {
             self.home_custom = !self.home_draft.is_empty();
         }
         let start_changed = settings.search_engine != self.settings.search_engine
-            || settings.start_tiles != self.settings.start_tiles;
+            || settings.start_tiles != self.settings.start_tiles
+            || settings.hidden_tiles != self.settings.hidden_tiles;
         if settings.appearance != self.settings.appearance {
             self.apply_color_scheme(settings.appearance);
         }
@@ -671,6 +679,27 @@ impl ChrustApp {
     pub(crate) fn write_start_page(&mut self) -> bool {
         let html = start_html(&self.settings, &self.history, &self.bookmarks, &self.icons);
         fs::write(&self.start_path, html).is_ok()
+    }
+
+    /// Accesos quitados desde la propia página de inicio. Se guarda siempre,
+    /// para que no reaparezcan.
+    fn run_start_request(&mut self, request: StartRequest) {
+        match request {
+            StartRequest::Hide(site) => {
+                if !self.settings.hidden_tiles.contains(&site) {
+                    self.settings.hidden_tiles.push(site);
+                }
+            }
+            StartRequest::Undo => {
+                self.settings.hidden_tiles.pop();
+            }
+            StartRequest::Customize => {
+                self.open_settings(Section::Start);
+                return;
+            }
+        }
+        self.save_settings();
+        self.refresh_start_page();
     }
 
     /// Escribe la página de inicio y recarga las pestañas que la enseñan.
@@ -1158,7 +1187,7 @@ fn start_html(
     icons: &Favicons,
 ) -> String {
     let sites = if settings.start_tiles {
-        data::top_sites(history, bookmarks, MAX_TILES)
+        data::top_sites(history, bookmarks, &settings.hidden_tiles, MAX_TILES)
     } else {
         Vec::new()
     };
@@ -1166,6 +1195,7 @@ fn start_html(
         .into_iter()
         .map(|(url, title)| Tile {
             icon: icons.file_for(&url).map(|name| format!("favicons/{name}")),
+            site: host_of(&url).unwrap_or_default(),
             url,
             title,
         })

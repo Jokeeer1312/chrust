@@ -32,7 +32,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler,
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
-    FaviconChangedEventHandler, GetFaviconCompletedHandler, WebResourceRequestedEventHandler,
+    FaviconChangedEventHandler, GetFaviconCompletedHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler,
     WindowCloseRequestedEventHandler,
 };
 use windows::Win32::System::Com::IStream;
@@ -119,8 +120,39 @@ pub(crate) enum Event {
     Download(u64, ICoreWebView2DownloadOperation),
     /// Icono de una pestaña: dirección de la página y PNG.
     Favicon(u64, String, Vec<u8>),
+    /// Lo que se ha pulsado en la página de inicio de Chrust.
+    Start(StartRequest),
     /// WebView2 ha terminado de borrar datos.
     Cleared(bool),
+}
+
+/// Peticiones de la página de inicio.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StartRequest {
+    /// Quitar el acceso de ese sitio.
+    Hide(String),
+    /// Volver a poner el último quitado.
+    Undo,
+    Customize,
+}
+
+impl StartRequest {
+    /// `None` si el mensaje no se entiende o no viene de la página de inicio:
+    /// ninguna otra web puede cambiar nada.
+    fn from_message(source: &str, start_url: &str, message: &str) -> Option<Self> {
+        let page = source.split(['?', '#']).next()?;
+        if !start_url.starts_with("file:///") || !page.eq_ignore_ascii_case(start_url) {
+            return None;
+        }
+        match message.strip_prefix("chrust-inicio:")? {
+            "deshacer" => Some(Self::Undo),
+            "personalizar" => Some(Self::Customize),
+            other => {
+                let site = other.strip_prefix("quitar:")?;
+                (!site.is_empty() && site.len() < 256).then(|| Self::Hide(site.to_string()))
+            }
+        }
+    }
 }
 
 /// Lo necesario para crear pestañas, también desde dentro de un callback.
@@ -132,19 +164,22 @@ pub(crate) struct Factory {
     pub(crate) events: RefCell<Vec<Event>>,
     pub(crate) shield: Arc<ShieldRuntime>,
     pub(crate) ctx: egui::Context,
+    /// Dirección `file://` de la página de inicio.
+    start_url: String,
     next_id: Cell<u64>,
     /// Guardar contraseñas y autorrellenar formularios.
     pub(crate) autofill: Cell<(bool, bool)>,
 }
 
 impl Factory {
-    pub(crate) fn new(shield: Arc<ShieldRuntime>, ctx: egui::Context) -> Self {
+    pub(crate) fn new(shield: Arc<ShieldRuntime>, ctx: egui::Context, start_url: String) -> Self {
         Self {
             parent: Cell::new(0),
             area: Cell::new(egui::Rect::NOTHING),
             events: RefCell::default(),
             shield,
             ctx,
+            start_url,
             next_id: Cell::new(1),
             autofill: Cell::new((true, true)),
         }
@@ -282,6 +317,9 @@ pub(crate) fn build_view(
     }
     // Sin iconos se puede navegar: con un WebView2 antiguo no se avisa.
     let _ = install_favicons(&webview, factory, id);
+    if let Err(err) = install_start_messages(&webview, factory) {
+        problems_late(factory, format!("página de inicio: {err}"));
+    }
     let (passwords, forms) = factory.autofill.get();
     if let Err(err) = profile::set_autofill(&webview.webview(), passwords, forms) {
         problems_late(factory, err);
@@ -300,6 +338,41 @@ pub(crate) fn build_view(
 
 fn problems_late(factory: &Factory, text: String) {
     factory.send(Event::Problem(text));
+}
+
+/// Escucha a la página de inicio. No pasa por el `ipc` de wry, que descarta
+/// los mensajes de direcciones `file://`.
+fn install_start_messages(
+    webview: &WebView,
+    factory: &Rc<Factory>,
+) -> windows_core::Result<()> {
+    let factory = factory.clone();
+    let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut source = PWSTR::null();
+        let mut message = PWSTR::null();
+        unsafe {
+            args.Source(&mut source)?;
+        }
+        let source = take_pwstr(source);
+        // Falla si no es texto: entonces no es para Chrust.
+        if unsafe { args.TryGetWebMessageAsString(&mut message) }.is_ok() {
+            let message = take_pwstr(message);
+            let request = StartRequest::from_message(&source, &factory.start_url, &message);
+            if let Some(request) = request {
+                factory.send(Event::Start(request));
+            }
+        }
+        Ok(())
+    }));
+    let mut token: i64 = 0;
+    unsafe {
+        webview
+            .webview()
+            .add_WebMessageReceived(&handler, &mut token)
+    }
 }
 
 /// Pide el icono de la página, en PNG, cada vez que cambia.
@@ -647,5 +720,34 @@ pub(crate) fn wry_rect(rect: egui::Rect) -> Rect {
     Rect {
         position: LogicalPosition::new(rect.left() as f64, rect.top() as f64).into(),
         size: LogicalSize::new(rect.width() as f64, rect.height() as f64).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solo_manda_la_pagina_de_inicio() {
+        const START: &str = "file:///C:/Users/yo/ChrustBrowser/start.html";
+        let hide = "chrust-inicio:quitar:a.example";
+        let from = |source, message| StartRequest::from_message(source, START, message);
+        let expected = Some(StartRequest::Hide("a.example".to_string()));
+        assert_eq!(from(START, hide), expected);
+        assert_eq!(from(&format!("{START}#x"), hide), expected);
+        assert_eq!(from(START, "chrust-inicio:deshacer"), Some(StartRequest::Undo));
+        assert_eq!(from(START, "otra cosa"), None);
+        assert_eq!(from(START, "chrust-inicio:quitar:"), None);
+        for source in [
+            "https://malo.example/",
+            "https://malo.example/#file:///C:/Users/yo/ChrustBrowser/start.html",
+            "file:///C:/Users/yo/Downloads/start.html",
+            "about:blank",
+        ] {
+            assert_eq!(from(source, hide), None);
+        }
+        // Si no se pudo escribir, la de inicio es una web: tampoco puede.
+        let web = "https://www.google.com/";
+        assert_eq!(StartRequest::from_message(web, web, hide), None);
     }
 }

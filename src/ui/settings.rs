@@ -102,13 +102,6 @@ fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
             "Debajo de la barra de direcciones. También con Ctrl+Mayús+B.",
             &mut settings.bookmarks_bar,
         );
-        divider(ui);
-        switch_row(
-            ui,
-            "Accesos en la página de inicio",
-            "Los sitios que más visitas. Se calculan en este equipo.",
-            &mut settings.start_tiles,
-        );
     });
 }
 
@@ -165,6 +158,61 @@ fn start(app: &mut ChrustApp, ui: &mut egui::Ui, settings: &mut Settings) {
                 });
         }
     });
+
+    heading(ui, "Accesos", "Salen en la página de inicio de Chrust.");
+    card(ui, |ui| {
+        switch_row(
+            ui,
+            "Mostrar los sitios que más visitas",
+            "Se calculan en este equipo con tu historial y tus marcadores.",
+            &mut settings.start_tiles,
+        );
+        if settings.hidden_tiles.is_empty() {
+            return;
+        }
+        divider(ui);
+        control_row(
+            ui,
+            "Accesos quitados",
+            "No vuelven a salir hasta que los recuperes.",
+            160.0,
+            |ui| {
+                if button(ui, "Recuperar todos", Kind::Plain, true) {
+                    settings.hidden_tiles.clear();
+                }
+            },
+        );
+        let recover = (ICON_UNDO, "Recuperar");
+        site_list(app, ui, "acceso", &mut settings.hidden_tiles, recover);
+    });
+}
+
+/// Lista de sitios con un botón que los saca de ella.
+fn site_list(
+    app: &ChrustApp,
+    ui: &mut egui::Ui,
+    id: &str,
+    sites: &mut Vec<String>,
+    action: (&'static str, &str),
+) {
+    let mut remove = None;
+    for (index, site) in sites.iter().enumerate() {
+        let (_, pressed) = list_row(ui, (id, index), 42.0, &[action], |ui, area| {
+            let center = area.left_center() + egui::vec2(8.0, 0.0);
+            let icon = Rect::from_center_size(center, egui::vec2(16.0, 16.0));
+            paint_favicon(ui, &app.icons, &format!("https://{site}"), icon);
+            let left = area.left_center() + egui::vec2(28.0, 0.0);
+            let font = FontId::proportional(14.0);
+            text_line(ui, left, site, font, pal().text, area.width() - 28.0);
+        });
+        if pressed.is_some() {
+            remove = Some(index);
+        }
+    }
+    if let Some(index) = remove {
+        sites.remove(index);
+    }
+    ui.add_space(6.0);
 }
 
 fn shield(app: &ChrustApp, ui: &mut egui::Ui, settings: &mut Settings) {
@@ -202,25 +250,8 @@ fn shield(app: &ChrustApp, ui: &mut egui::Ui, settings: &mut Settings) {
             return;
         }
         ui.add_space(6.0);
-        let mut remove = None;
-        for (index, site) in settings.shield_exceptions.iter().enumerate() {
-            let buttons = [(ICON_STOP, "Volver a encenderlo aquí")];
-            let (_, pressed) = list_row(ui, ("sitio", index), 42.0, &buttons, |ui, area| {
-                let center = area.left_center() + egui::vec2(8.0, 0.0);
-                let icon = Rect::from_center_size(center, egui::vec2(16.0, 16.0));
-                paint_favicon(ui, &app.icons, &format!("https://{site}"), icon);
-                let left = area.left_center() + egui::vec2(28.0, 0.0);
-                let font = FontId::proportional(14.0);
-                text_line(ui, left, site, font, pal().text, area.width() - 28.0);
-            });
-            if pressed.is_some() {
-                remove = Some(index);
-            }
-        }
-        if let Some(index) = remove {
-            settings.shield_exceptions.remove(index);
-        }
-        ui.add_space(6.0);
+        let action = (ICON_STOP, "Volver a encenderlo aquí");
+        site_list(app, ui, "sitio", &mut settings.shield_exceptions, action);
     });
 }
 

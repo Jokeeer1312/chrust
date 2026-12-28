@@ -73,6 +73,8 @@ pub(crate) struct Settings {
     pub(crate) bookmarks_bar: bool,
     /// Los sitios más visitados en la página de inicio.
     pub(crate) start_tiles: bool,
+    /// Sitios quitados de esos accesos: no vuelven a salir.
+    pub(crate) hidden_tiles: Vec<String>,
 }
 
 impl Default for Settings {
@@ -88,6 +90,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             bookmarks_bar: true,
             start_tiles: true,
+            hidden_tiles: Vec::new(),
         }
     }
 }

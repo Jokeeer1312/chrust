@@ -16,7 +16,7 @@ use eframe::egui::{
     WidgetType,
 };
 
-const WIDTH: f32 = 272.0;
+const WIDTH: f32 = 280.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Column {
@@ -82,7 +82,7 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
 
 fn menu(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions) {
     actions.new_tab = item(ui, ICON_ADD, "Nueva pestaña", "Ctrl+T");
-    actions.reopen_tab = item(ui, ICON_UNDO, "Reabrir pestaña cerrada", "Ctrl+Mayús+T");
+    actions.reopen_tab = item(ui, ICON_UNDO, "Reabrir pestaña", "Ctrl+Mayús+T");
     actions.go_home = item(ui, ICON_HOME, "Página de inicio", "");
     divider(ui);
     for (page, keys) in [
@@ -241,7 +241,7 @@ fn tab(app: &ChrustApp, ui: &mut egui::Ui, actions: &mut Actions, id: u64) {
         actions.close_column = true;
     }
     divider(ui);
-    if item(ui, ICON_UNDO, "Reabrir pestaña cerrada", "Ctrl+Mayús+T") {
+    if item(ui, ICON_UNDO, "Reabrir pestaña", "Ctrl+Mayús+T") {
         actions.reopen_tab = true;
     }
 }

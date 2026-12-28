@@ -224,10 +224,12 @@ pub(crate) fn suggestions(
 }
 
 /// Accesos de la página de inicio, como (dirección, título): los sitios más
-/// visitados y, si faltan, los marcadores. Llevan a la portada del sitio.
+/// visitados y, si faltan, los marcadores, menos los quitados (`hidden`).
+/// Llevan a la portada del sitio.
 pub(crate) fn top_sites(
     history: &History,
     bookmarks: &Bookmarks,
+    hidden: &[String],
     limit: usize,
 ) -> Vec<(String, String)> {
     struct Site {
@@ -238,7 +240,8 @@ pub(crate) fn top_sites(
     }
     let mut sites: HashMap<String, Site> = HashMap::new();
     for (index, visit) in history.visits.iter().enumerate() {
-        let Some(host) = host_of(&visit.url) else {
+        let host = host_of(&visit.url).filter(|host| !hidden.contains(host));
+        let Some(host) = host else {
             continue;
         };
         let start = visit.url.find("://").map_or(0, |at| at + 3);
@@ -272,7 +275,8 @@ pub(crate) fn top_sites(
         if found.len() >= limit {
             break;
         }
-        if let Some(host) = host_of(&mark.url).filter(|host| !hosts.contains(host)) {
+        let new = |host: &String| !hosts.contains(host) && !hidden.contains(host);
+        if let Some(host) = host_of(&mark.url).filter(new) {
             hosts.push(host.clone());
             let title = if mark.title.is_empty() { host } else { mark.title.clone() };
             found.push((mark.url.clone(), title));
@@ -341,7 +345,7 @@ mod tests {
         bookmarks.toggle("https://c.example/pagina", "Sitio C");
         let pair = |url: &str, title: &str| (url.to_string(), title.to_string());
         assert_eq!(
-            top_sites(&history, &bookmarks, 10),
+            top_sites(&history, &bookmarks, &[], 10),
             [
                 pair("https://www.a.example/", "Sitio A"),
                 pair("https://b.example/", "b.example"),
@@ -349,7 +353,12 @@ mod tests {
                 pair("https://c.example/pagina", "Sitio C"),
             ]
         );
-        assert_eq!(top_sites(&history, &bookmarks, 1).len(), 1);
+        assert_eq!(top_sites(&history, &bookmarks, &[], 1).len(), 1);
+        // Los quitados no vuelven, vengan del historial o de los marcadores.
+        let hidden = ["a.example", "c.example"].map(String::from);
+        let left = top_sites(&history, &bookmarks, &hidden, 10);
+        assert_eq!(left.len(), 2);
+        assert!(left.iter().all(|(url, _)| !url.contains("a.example/")));
     }
 
     #[test]
