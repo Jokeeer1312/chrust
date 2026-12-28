@@ -811,13 +811,10 @@ const COOKIE_SCRIPT_JS: &str = r##"
       'no vender mi informacion', 'no vender mi informacion personal',
       'no compartir mi informacion', 'no vender ni compartir mi informacion'
     ]);
-    var WORDS = [
-      'cookie', 'cookies', 'consent', 'consentimiento', 'consentement', 'einwilligung',
-      'consenso', 'consentimento', 'toestemming', 'samtycke', 'privacidad', 'privacy',
-      'confidentialite', 'datenschutz', 'privacidade', 'gdpr', 'rgpd', 'dsgvo',
-      'tracking', 'rastreo', 'rastreadores', 'publicidad', 'advertising', 'socios',
-      'partners', 'terceros', 'datos personales', 'personal data'
-    ];
+    // Un contenedor solo cuenta como aviso de cookies si las menciona: palabras
+    // como "privacidad" o "partners" aparecen en diálogos que no tienen nada que ver.
+    var COOKIE_WORDS = ['cookie', 'kakor', 'evaste', 'galleta', 'ciasteczk', 'informasjonskapsler'];
+    var MAX_BANNER_TEXT = 5000;
     var DIRECT = [
       '#onetrust-reject-all-handler',
       '#CybotCookiebotDialogBodyButtonDecline',
@@ -846,10 +843,39 @@ const COOKIE_SCRIPT_JS: &str = r##"
     function safeQA(root, sel) {
       try { return root.querySelectorAll(sel); } catch (e) { return []; }
     }
-    function hasWords(text) {
-      for (var i = 0; i < WORDS.length; i++) {
-        if (text.indexOf(WORDS[i]) !== -1) return true;
+    function looksLikeCookieText(node) {
+      var t = node.innerText || node.textContent || '';
+      if (node.shadowRoot) t += ' ' + (node.shadowRoot.textContent || '');
+      t = norm(t);
+      if (t.length > MAX_BANNER_TEXT) return false;
+      for (var i = 0; i < COOKIE_WORDS.length; i++) {
+        if (t.indexOf(COOKIE_WORDS[i]) !== -1) return true;
       }
+      return false;
+    }
+    function isPageRoot(node) {
+      var doc = node.ownerDocument;
+      return !!doc && (node === doc.body || node === doc.documentElement);
+    }
+    // ¿El botón está dentro de un aviso de cookies? Sin esto, un "Rechazar todo"
+    // de cualquier aplicación se pulsaría solo.
+    function inCookieBanner(el) {
+      var node = el;
+      for (var depth = 0; depth < 16 && node && node.nodeType === 1; depth++) {
+        if (isPageRoot(node)) break;
+        try {
+          if (node.matches(KNOWN)) return true;
+          var cs = window.getComputedStyle(node);
+          var overlay = node.matches(GENERIC) || (cs && (cs.position === 'fixed' || cs.position === 'sticky'));
+          if (overlay && looksLikeCookieText(node)) return true;
+        } catch (e) {}
+        node = parentOf(node);
+      }
+      // Los gestores de consentimiento en iframe usan el propio body como aviso.
+      try {
+        var doc = el.ownerDocument;
+        if (doc.defaultView !== window.top) return looksLikeCookieText(doc.body);
+      } catch (e) {}
       return false;
     }
     function isVisible(el) {
@@ -1006,12 +1032,13 @@ const COOKIE_SCRIPT_JS: &str = r##"
       }
       for (i = 0; i < containers.length; i++) {
         var c = containers[i];
-        if (!isVisible(c)) continue;
+        // <body class="has-cookie-banner"> no convierte la página entera en un aviso.
+        if (isPageRoot(c) || !isVisible(c)) continue;
         var cText = norm(c.innerText || c.textContent || '');
         if (cText.length < 6) continue;
         var known = false;
         try { known = c.matches(KNOWN); } catch (e) {}
-        if (!known && !hasWords(cText)) continue;
+        if (!known && !looksLikeCookieText(c)) continue;
         var btns = safeQA(c, 'button, a, [role="button"], input[type="button"], input[type="submit"]');
         var weakPick = null;
         for (k = 0; k < btns.length; k++) {
@@ -1026,7 +1053,8 @@ const COOKIE_SCRIPT_JS: &str = r##"
         }
         if (weakPick && clickButton(weakPick)) return true;
       }
-      // 3) Frases inequívocas ("Rechazar todo", "Reject all"...) en cualquier botón.
+      // 3) Frases inequívocas ("Rechazar todo", "Reject all"...) en avisos que no
+      // encajan con los contenedores anteriores.
       var all = [];
       for (j = 0; j < roots.length; j++) {
         found = safeQA(roots[j], 'button, [role="button"], input[type="button"], input[type="submit"], a');
@@ -1037,7 +1065,7 @@ const COOKIE_SCRIPT_JS: &str = r##"
         var t = btnText(el);
         if (!t || t.length > 64) continue;
         if (matchText(t) !== 3) continue;
-        if (isVisible(el) && clickButton(el)) return true;
+        if (isVisible(el) && inCookieBanner(el) && clickButton(el)) return true;
       }
       return false;
     }
