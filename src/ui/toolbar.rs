@@ -4,6 +4,7 @@ use super::widgets::{nav_button, small_accent_button};
 use super::Actions;
 use crate::app::ChrustApp;
 use crate::style::*;
+use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Margin, RichText, Rounding, Sense, Stroke,
 };
@@ -96,6 +97,26 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                         app.address_dirty = true;
                     }
                     address_focused = response.has_focus();
+                    // Como en cualquier navegador, al entrar en la barra se
+                    // selecciona todo (al soltar el ratón, que si no lo deshace).
+                    if response.gained_focus() {
+                        app.select_address = true;
+                    }
+                    if app.select_address
+                        && address_focused
+                        && !child.input(|i| i.pointer.any_down())
+                    {
+                        if let Some(mut state) =
+                            egui::TextEdit::load_state(child.ctx(), response.id)
+                        {
+                            state.cursor.set_char_range(Some(CCursorRange::two(
+                                CCursor::new(0),
+                                CCursor::new(app.address.chars().count()),
+                            )));
+                            state.store(child.ctx(), response.id);
+                        }
+                        app.select_address = false;
+                    }
                     enter_pressed =
                         response.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter));
 

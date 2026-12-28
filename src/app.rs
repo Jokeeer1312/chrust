@@ -29,6 +29,7 @@ pub(crate) struct ChrustApp {
     pub(crate) address: String,
     pub(crate) address_dirty: bool,
     pub(crate) address_id: Option<egui::Id>,
+    pub(crate) select_address: bool,
 
     pub(crate) current_url: String,
     pub(crate) last_observed_url: String,
@@ -99,12 +100,35 @@ impl ChrustApp {
             address,
             address_dirty: false,
             address_id: None,
+            select_address: false,
             current_url,
             last_observed_url,
             page_title,
             loading: true,
             suppress_poll_until: None,
             applied_bounds: None,
+        }
+    }
+
+    /// WebView2 es una ventana hija que se queda con el teclado: al pulsar en la
+    /// interfaz hay que devolvérselo a la ventana principal para poder escribir.
+    fn manage_keyboard_focus(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            if let Some(webview) = self.webview.as_ref() {
+                let _ = webview.focus_parent();
+            }
+        }
+        // Si el teclado se va a la página, la barra deja de estar activa. Con
+        // texto a medias no se toca, para no perderlo al cambiar de ventana.
+        let lost = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(false)))
+        });
+        if lost && !self.address_dirty {
+            if let Some(id) = self.address_id {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
         }
     }
 
@@ -246,6 +270,7 @@ impl ChrustApp {
 
 impl eframe::App for ChrustApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.manage_keyboard_focus(ctx);
         self.sync_from_shared();
         self.blocked_count = self.shield.blocked_count();
         self.cookies_rejected = self.shield.cookies_rejected_count();
