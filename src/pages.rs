@@ -1,5 +1,17 @@
+use crate::settings::SearchEngine;
+
+/// Página de inicio con el formulario apuntando al buscador elegido.
+pub fn start_page_html(engine: SearchEngine) -> String {
+    START_PAGE_HTML
+        .replace("https://www.google.com/search", engine.search_url())
+        .replace(
+            "Busca en Google o escribe una dirección…",
+            &format!("Busca en {}…", engine.name()),
+        )
+}
+
 /// Página de inicio local que se muestra dentro del WebView2.
-pub const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
+const START_PAGE_HTML: &str = r##"<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">

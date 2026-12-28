@@ -1,13 +1,15 @@
 //! Estado de la aplicación, navegación y bucle de cada fotograma.
 
 use crate::engine::{SharedNav, ShieldRuntime};
+use crate::settings::Settings;
 use crate::style::configure_style;
 use crate::ui::{self, Actions};
 use crate::urls::{normalize_url, path_to_file_url};
-use crate::{pages, START_URL};
+use crate::{pages, SETTINGS_URL, START_URL};
 use eframe::egui;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wry::{WebContext, WebView};
@@ -31,6 +33,14 @@ pub(crate) struct ChrustApp {
     pub(crate) address_id: Option<egui::Id>,
     pub(crate) select_address: bool,
 
+    pub(crate) settings: Settings,
+    pub(crate) settings_path: PathBuf,
+    pub(crate) settings_open: bool,
+    pub(crate) settings_error: Option<String>,
+    /// Texto del campo "página de inicio" mientras se edita.
+    pub(crate) home_draft: String,
+    pub(crate) start_path: PathBuf,
+
     pub(crate) current_url: String,
     pub(crate) last_observed_url: String,
     pub(crate) page_title: String,
@@ -49,7 +59,10 @@ impl ChrustApp {
 
         // Página de inicio local servida como file:// para que el WebView la muestre.
         let start_path = data_root.join("start.html");
-        let home_file_url = match fs::write(&start_path, pages::START_PAGE_HTML) {
+        let settings_path = data_root.join("settings.json");
+        let settings = Settings::load(&settings_path);
+        let start_html = pages::start_page_html(settings.search_engine);
+        let home_file_url = match fs::write(&start_path, start_html) {
             Ok(()) => path_to_file_url(&start_path),
             Err(_) => "https://www.google.com/".to_string(),
         };
@@ -57,8 +70,15 @@ impl ChrustApp {
         let initial_target = std::env::args()
             .skip(1)
             .find(|arg| !arg.trim().is_empty())
-            .map(|arg| normalize_url(&arg))
-            .unwrap_or_else(|| START_URL.to_string());
+            .map(|arg| normalize_url(&arg, settings.search_engine))
+            .filter(|url| url != SETTINGS_URL)
+            .unwrap_or_else(|| {
+                if settings.home_page.is_empty() {
+                    START_URL.to_string()
+                } else {
+                    settings.home_page.clone()
+                }
+            });
 
         let (address, current_url, last_observed_url, page_title) = if initial_target == START_URL {
             (
@@ -80,6 +100,9 @@ impl ChrustApp {
         let _ = fs::create_dir_all(&webview_data_dir);
         let web_context = WebContext::new(Some(webview_data_dir));
         let shield = Arc::new(ShieldRuntime::new());
+        shield
+            .enabled
+            .store(settings.shield_enabled, Ordering::Relaxed);
         let shield_enabled = shield.is_enabled();
 
         Self {
@@ -101,6 +124,12 @@ impl ChrustApp {
             address_dirty: false,
             address_id: None,
             select_address: false,
+            home_draft: settings.home_page.clone(),
+            settings,
+            settings_path,
+            settings_open: false,
+            settings_error: None,
+            start_path,
             current_url,
             last_observed_url,
             page_title,
@@ -145,7 +174,7 @@ impl ChrustApp {
     pub(crate) fn apply_url(&mut self, url: String) {
         self.last_observed_url = url.clone();
         self.current_url = url.clone();
-        if !self.address_dirty {
+        if !self.address_dirty && !self.settings_open {
             self.address = url;
         }
     }
@@ -163,7 +192,91 @@ impl ChrustApp {
         }
     }
 
+    /// Dirección y título que se enseñan: los de ajustes si están abiertos.
+    pub(crate) fn display_url(&self) -> &str {
+        if self.settings_open {
+            SETTINGS_URL
+        } else {
+            &self.current_url
+        }
+    }
+
+    pub(crate) fn display_title(&self) -> &str {
+        if self.settings_open {
+            "Ajustes"
+        } else {
+            &self.page_title
+        }
+    }
+
+    pub(crate) fn open_settings(&mut self) {
+        self.settings_open = true;
+        self.address_dirty = false;
+        self.address = SETTINGS_URL.to_string();
+        self.home_draft = self.settings.home_page.clone();
+        if let Some(webview) = self.webview.as_ref() {
+            let _ = webview.set_visible(false);
+            let _ = webview.focus_parent();
+        }
+    }
+
+    pub(crate) fn close_settings(&mut self) {
+        if !self.settings_open {
+            return;
+        }
+        self.settings_open = false;
+        self.address_dirty = false;
+        self.address = self.current_url.clone();
+        if let Some(webview) = self.webview.as_ref() {
+            let _ = webview.set_visible(true);
+        }
+    }
+
+    fn apply_settings(&mut self, mut settings: Settings) {
+        if settings.home_page != self.settings.home_page {
+            if !settings.home_page.is_empty() {
+                let url = normalize_url(&settings.home_page, settings.search_engine);
+                settings.home_page = if url.starts_with("chrust://") {
+                    String::new()
+                } else {
+                    url
+                };
+            }
+            self.home_draft = settings.home_page.clone();
+        }
+        if settings.search_engine != self.settings.search_engine {
+            let html = pages::start_page_html(settings.search_engine);
+            if fs::write(&self.start_path, html).is_ok() && self.current_url == START_URL {
+                self.reload();
+            }
+        }
+        if settings.shield_enabled != self.shield.is_enabled() {
+            self.set_shield_enabled(settings.shield_enabled);
+        }
+        self.settings = settings;
+        self.save_settings();
+    }
+
+    fn save_settings(&mut self) {
+        self.settings_error = self
+            .settings
+            .save(&self.settings_path)
+            .err()
+            .map(|err| format!("No se pudieron guardar los ajustes: {err}"));
+    }
+
+    /// El botón de inicio lleva a la página elegida en ajustes.
+    fn go_start(&mut self) {
+        if self.settings.home_page.is_empty() {
+            self.go_home();
+        } else {
+            self.navigate_to_url(self.settings.home_page.clone());
+        }
+    }
+
+    /// Carga la página de inicio propia de Chrust.
     pub(crate) fn go_home(&mut self) {
+        self.close_settings();
         if let Some(webview) = self.webview.as_ref() {
             let _ = webview.load_url(&self.home_file_url);
         }
@@ -171,6 +284,11 @@ impl ChrustApp {
     }
 
     pub(crate) fn navigate_to_url(&mut self, target: String) {
+        if target == SETTINGS_URL {
+            self.open_settings();
+            return;
+        }
+        self.close_settings();
         if target == START_URL {
             self.go_home();
             return;
@@ -282,7 +400,7 @@ impl eframe::App for ChrustApp {
         let toolbar_rect = ui::toolbar::show(self, ctx, &mut actions);
         let status_rect = ui::status::show(self, ctx);
         ui::dividers(ctx, toolbar_rect, status_rect);
-        let content_rect = ui::content::show(self, ctx);
+        let content_rect = ui::content::show(self, ctx, &mut actions);
         self.sync_webview(ctx, frame, content_rect);
         ui::window::resize_edges(ctx);
 
@@ -293,15 +411,28 @@ impl eframe::App for ChrustApp {
             reload,
             go_home,
             toggle_shield,
+            toggle_settings,
+            new_settings,
         } = actions;
+
+        if let Some(settings) = new_settings {
+            self.apply_settings(settings);
+        }
 
         // ---------- Acciones de navegación ----------
         if toggle_shield {
             let enabled = !self.shield_enabled;
             self.set_shield_enabled(enabled);
+            self.settings.shield_enabled = enabled;
+            self.save_settings();
         }
         if go_back {
-            self.go_back();
+            // Desde ajustes, "atrás" vuelve a la página que había.
+            if self.settings_open {
+                self.close_settings();
+            } else {
+                self.go_back();
+            }
         }
         if go_forward {
             self.go_forward();
@@ -310,11 +441,24 @@ impl eframe::App for ChrustApp {
             self.reload();
         }
         if go_home {
-            self.go_home();
+            self.go_start();
         }
         if let Some(raw) = navigate_to {
-            let target = normalize_url(&raw);
+            let target = normalize_url(&raw, self.settings.search_engine);
             self.navigate_to_url(target);
+            // Tras Enter el teclado vuelve a la página.
+            if !self.settings_open {
+                if let Some(webview) = self.webview.as_ref() {
+                    let _ = webview.focus();
+                }
+            }
+        }
+        if toggle_settings {
+            if self.settings_open {
+                self.close_settings();
+            } else {
+                self.open_settings();
+            }
         }
 
         if let Some(id) = self.address_id {

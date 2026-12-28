@@ -8,12 +8,12 @@ use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Round
 
 pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context, actions: &mut Actions) {
     let time = ctx.input(|i| i.time);
-    let tab_title = truncate_title(&app.page_title, 46);
-    let (favicon_letter, favicon_color) = favicon_tile(&app.current_url);
+    let tab_title = truncate_title(app.display_title(), 46);
+    let (favicon_letter, favicon_color) = favicon_tile(app.display_url());
     let shield_enabled = app.shield_enabled;
     let blocked_count = app.blocked_count;
     let cookies_rejected = app.cookies_rejected;
-    let loading = app.loading;
+    let loading = app.loading && !app.settings_open;
     let shield_hover = match &app.shield_notice {
             Some(err) => format!("Aviso de Chrust Shield: {err}"),
             None => format!(

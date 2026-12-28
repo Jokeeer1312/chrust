@@ -1,0 +1,98 @@
+//! Preferencias del usuario, guardadas en `settings.json`.
+
+use serde::{Deserialize, Serialize};
+use std::{fs, io, path::Path};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SearchEngine {
+    #[default]
+    Google,
+    DuckDuckGo,
+    Bing,
+    Brave,
+}
+
+impl SearchEngine {
+    pub(crate) const ALL: [Self; 4] = [Self::Google, Self::DuckDuckGo, Self::Bing, Self::Brave];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::Bing => "Bing",
+            Self::Brave => "Brave Search",
+        }
+    }
+
+    /// Dirección de búsqueda, a la que se añade `?q=...`.
+    pub(crate) fn search_url(self) -> &'static str {
+        match self {
+            Self::Google => "https://www.google.com/search",
+            Self::DuckDuckGo => "https://duckduckgo.com/",
+            Self::Bing => "https://www.bing.com/search",
+            Self::Brave => "https://search.brave.com/search",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Settings {
+    pub(crate) search_engine: SearchEngine,
+    /// Vacía: la página de inicio de Chrust.
+    pub(crate) home_page: String,
+    pub(crate) shield_enabled: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            search_engine: SearchEngine::default(),
+            home_page: String::new(),
+            shield_enabled: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Si el fichero falta o está dañado se usan los valores por defecto.
+    pub(crate) fn load(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save(&self, path: &Path) -> io::Result<()> {
+        fs::write(path, serde_json::to_string_pretty(self)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn se_guardan_y_se_recuperan() {
+        let path = std::env::temp_dir().join("chrust-test-settings.json");
+        let settings = Settings {
+            search_engine: SearchEngine::Brave,
+            home_page: "https://example.com".to_string(),
+            shield_enabled: false,
+        };
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), settings);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn fichero_incompleto_o_danado() {
+        let parcial: Settings = serde_json::from_str(r#"{"search_engine":"Bing"}"#).unwrap();
+        assert_eq!(parcial.search_engine, SearchEngine::Bing);
+        assert!(parcial.shield_enabled);
+        assert_eq!(
+            Settings::load(Path::new("no-existe.json")),
+            Settings::default()
+        );
+    }
+}

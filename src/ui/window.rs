@@ -48,8 +48,7 @@ pub(crate) fn caption_buttons(ui: &mut egui::Ui) {
             .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     }
     if caption_button(ui, Caption::Minimize, maximized, "Minimizar") {
-        ui.ctx()
-            .send_viewport_cmd(ViewportCommand::Minimized(true));
+        ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
     }
 }
 
@@ -70,21 +69,36 @@ fn caption_button(ui: &mut egui::Ui, kind: Caption, maximized: bool, tooltip: &s
     let p = ui.painter();
     match kind {
         Caption::Minimize => {
-            p.line_segment([c + egui::vec2(-5.0, 0.0), c + egui::vec2(5.0, 0.0)], stroke);
+            p.line_segment(
+                [c + egui::vec2(-5.0, 0.0), c + egui::vec2(5.0, 0.0)],
+                stroke,
+            );
         }
         Caption::Maximize if maximized => {
             let front = egui::Rect::from_min_size(c + egui::vec2(-5.0, -3.0), egui::vec2(8.0, 8.0));
             p.rect_stroke(front, Rounding::ZERO, stroke);
-            p.line_segment([c + egui::vec2(-3.0, -5.0), c + egui::vec2(5.0, -5.0)], stroke);
-            p.line_segment([c + egui::vec2(5.0, -5.0), c + egui::vec2(5.0, 3.0)], stroke);
+            p.line_segment(
+                [c + egui::vec2(-3.0, -5.0), c + egui::vec2(5.0, -5.0)],
+                stroke,
+            );
+            p.line_segment(
+                [c + egui::vec2(5.0, -5.0), c + egui::vec2(5.0, 3.0)],
+                stroke,
+            );
         }
         Caption::Maximize => {
             let square = egui::Rect::from_center_size(c, egui::vec2(10.0, 10.0));
             p.rect_stroke(square, Rounding::ZERO, stroke);
         }
         Caption::Close => {
-            p.line_segment([c + egui::vec2(-5.0, -5.0), c + egui::vec2(5.0, 5.0)], stroke);
-            p.line_segment([c + egui::vec2(-5.0, 5.0), c + egui::vec2(5.0, -5.0)], stroke);
+            p.line_segment(
+                [c + egui::vec2(-5.0, -5.0), c + egui::vec2(5.0, 5.0)],
+                stroke,
+            );
+            p.line_segment(
+                [c + egui::vec2(-5.0, 5.0), c + egui::vec2(5.0, -5.0)],
+                stroke,
+            );
         }
     }
 

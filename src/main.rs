@@ -8,6 +8,7 @@ mod app;
 mod blocker;
 mod engine;
 mod pages;
+mod settings;
 mod style;
 mod ui;
 mod urls;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use style::app_icon;
 
 pub(crate) const START_URL: &str = "chrust://inicio";
+pub(crate) const SETTINGS_URL: &str = "chrust://ajustes";
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

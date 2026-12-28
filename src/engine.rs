@@ -167,13 +167,15 @@ impl ChrustApp {
         if let Err(err) = install_network_blocker(&webview, &self.shield) {
             shield_problems.push(format!("filtro de red: {err}"));
         }
-        match register_shield_script(&webview.webview(), &self.shield) {
-            Ok(id) => {
-                if let Ok(mut guard) = self.shield.script_id.lock() {
-                    *guard = Some(id);
+        if self.shield.is_enabled() {
+            match register_shield_script(&webview.webview(), &self.shield) {
+                Ok(id) => {
+                    if let Ok(mut guard) = self.shield.script_id.lock() {
+                        *guard = Some(id);
+                    }
                 }
+                Err(err) => shield_problems.push(format!("filtro cosmético: {err}")),
             }
-            Err(err) => shield_problems.push(format!("filtro cosmético: {err}")),
         }
         if !shield_problems.is_empty() {
             self.shield_notice = Some(shield_problems.join(" · "));

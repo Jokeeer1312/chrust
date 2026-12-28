@@ -1,11 +1,12 @@
 //! Área central: la ocupa el WebView2; aquí solo se pinta la carga o el error.
 
 use super::window::{is_maximized, RESIZE_MARGIN};
+use super::Actions;
 use crate::app::ChrustApp;
 use crate::style::*;
 use eframe::egui::{self, RichText};
 
-pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
+pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actions) -> egui::Rect {
     // ---------- Área de la página (la ocupa el WebView2 nativo) ----------
     let mut content_rect = egui::Rect::NOTHING;
     egui::CentralPanel::default()
@@ -17,7 +18,9 @@ pub(crate) fn show(app: &ChrustApp, ctx: &egui::Context) -> egui::Rect {
                 content_rect = content_rect.shrink2(egui::vec2(RESIZE_MARGIN, 0.0));
             }
 
-                if let Some(err) = &app.webview_error {
+                if app.settings_open {
+                super::settings::show(app, ui, actions);
+            } else if let Some(err) = &app.webview_error {
                     ui.add_space(70.0);
                     ui.vertical_centered(|ui| {
                         ui.label(

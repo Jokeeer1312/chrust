@@ -39,11 +39,13 @@ pub(crate) const ICON_FORWARD: &str = "\u{E72A}";
 pub(crate) const ICON_REFRESH: &str = "\u{E72C}";
 pub(crate) const ICON_HOME: &str = "\u{E80F}";
 pub(crate) const ICON_LOCK: &str = "\u{E72E}";
+pub(crate) const ICON_SETTINGS: &str = "\u{E713}";
 pub(crate) const FALLBACK_BACK: &str = "‹";
 pub(crate) const FALLBACK_FORWARD: &str = "›";
 pub(crate) const FALLBACK_REFRESH: &str = "↻";
 pub(crate) const FALLBACK_HOME: &str = "⌂";
 pub(crate) const FALLBACK_LOCK: &str = "•";
+pub(crate) const FALLBACK_SETTINGS: &str = "⚙";
 
 pub(crate) fn font_family(name: &'static str) -> FontFamily {
     FontFamily::Name(name.into())

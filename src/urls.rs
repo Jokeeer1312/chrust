@@ -1,6 +1,7 @@
 //! Direcciones: interpretar lo que se escribe y convertir rutas a URL.
 
-use crate::START_URL;
+use crate::settings::SearchEngine;
+use crate::{SETTINGS_URL, START_URL};
 use std::path::Path;
 
 pub(crate) fn is_web_url(url: &str) -> bool {
@@ -22,14 +23,17 @@ pub(crate) fn path_to_file_url(path: &Path) -> String {
     url
 }
 
-pub(crate) fn normalize_url(raw: &str) -> String {
+pub(crate) fn normalize_url(raw: &str, engine: SearchEngine) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return START_URL.to_string();
     }
 
     let lower = trimmed.to_lowercase();
-    if lower == START_URL || lower == "chrust://" || lower.starts_with("chrust://") {
+    if lower == SETTINGS_URL {
+        return SETTINGS_URL.to_string();
+    }
+    if lower.starts_with("chrust://") {
         return START_URL.to_string();
     }
     if lower.starts_with("http://") || lower.starts_with("https://") {
@@ -52,7 +56,8 @@ pub(crate) fn normalize_url(raw: &str) -> String {
         }
     } else {
         format!(
-            "https://www.google.com/search?q={}",
+            "{}?q={}",
+            engine.search_url(),
             percent_encode_query(trimmed)
         )
     }
@@ -70,4 +75,33 @@ pub(crate) fn percent_encode_query(input: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busca_con_el_buscador_elegido() {
+        assert_eq!(
+            normalize_url("gatos negros", SearchEngine::DuckDuckGo),
+            "https://duckduckgo.com/?q=gatos+negros"
+        );
+        assert_eq!(
+            normalize_url("example.com", SearchEngine::Bing),
+            "https://example.com"
+        );
+    }
+
+    #[test]
+    fn paginas_internas() {
+        assert_eq!(
+            normalize_url("chrust://ajustes", SearchEngine::Google),
+            SETTINGS_URL
+        );
+        assert_eq!(
+            normalize_url("chrust://otra", SearchEngine::Google),
+            START_URL
+        );
+    }
 }

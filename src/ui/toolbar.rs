@@ -10,7 +10,7 @@ use eframe::egui::{
 };
 
 pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actions) -> egui::Rect {
-    let is_https = app.current_url.starts_with("https://");
+    let is_https = app.display_url().starts_with("https://");
     // El estado de los botones se pregunta al motor en cada fotograma.
     let (can_go_back, can_go_forward) = match app.webview.as_ref() {
         Some(webview) => (
@@ -19,6 +19,8 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
         ),
         None => (false, false),
     };
+    let can_go_back = can_go_back || app.settings_open;
+    let can_go_forward = can_go_forward && !app.settings_open;
 
     // ---------- Fila 2: navegación + barra de direcciones ----------
     let toolbar_resp = egui::TopBottomPanel::top("toolbar")
@@ -44,7 +46,13 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 ) {
                     actions.go_forward = true;
                 }
-                if nav_button(ui, ICON_REFRESH, FALLBACK_REFRESH, "Recargar", true) {
+                if nav_button(
+                    ui,
+                    ICON_REFRESH,
+                    FALLBACK_REFRESH,
+                    "Recargar",
+                    !app.settings_open,
+                ) {
                     actions.reload = true;
                 }
                 if nav_button(ui, ICON_HOME, FALLBACK_HOME, "Inicio", true) {
@@ -54,7 +62,8 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                 ui.add_space(4.0);
 
                 // Barra de direcciones en forma de píldora
-                let field_w = ui.available_width().max(180.0);
+                // Se reserva el hueco del botón de ajustes.
+                let field_w = (ui.available_width() - 38.0).max(180.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(field_w, 36.0), Sense::hover());
                 ui.painter()
                     .rect_filled(rect, Rounding::same(13.0), ADDRESS_BG);
@@ -86,8 +95,11 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                             .font(FontId::proportional(15.0))
                             .text_color(TEXT)
                             .hint_text(
-                                RichText::new("Busca en Google o escribe una dirección…")
-                                    .color(MUTED.gamma_multiply(0.75)),
+                                RichText::new(format!(
+                                    "Busca en {} o escribe una dirección…",
+                                    app.settings.search_engine.name()
+                                ))
+                                .color(MUTED.gamma_multiply(0.75)),
                             )
                             .frame(false),
                     );
@@ -128,8 +140,12 @@ pub(crate) fn show(app: &mut ChrustApp, ctx: &egui::Context, actions: &mut Actio
                     } else if response.lost_focus() && app.address_dirty {
                         // El usuario hizo clic fuera sin navegar: restaurar la URL actual.
                         app.address_dirty = false;
-                        app.address = app.current_url.clone();
+                        app.address = app.display_url().to_string();
                     }
+                }
+
+                if nav_button(ui, ICON_SETTINGS, FALLBACK_SETTINGS, "Ajustes", true) {
+                    actions.toggle_settings = true;
                 }
 
                 // Borde de la píldora (y resplandor si tiene el foco)
