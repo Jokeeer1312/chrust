@@ -117,7 +117,13 @@ fn address_bar(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions, wi
     site_mark(app, &mut child);
 
     app.move_in_suggestions(child.ctx());
-    let edit_width = (child.available_width() - 34.0).max(80.0);
+    let zoom_badge = if !app.address_dirty && child.available_width() >= 210.0 {
+        app.zoom_badge()
+    } else {
+        None
+    };
+    let zoom_width = if zoom_badge.is_some() { 50.0 } else { 0.0 };
+    let edit_width = (child.available_width() - 34.0 - zoom_width).max(80.0);
     let plain = had_focus || app.address_dirty;
     let mut layouter = |ui: &egui::Ui, text: &str, _wrap: f32| {
         ui.fonts(|fonts| fonts.layout_job(address_job(text, plain)))
@@ -165,6 +171,20 @@ fn address_bar(app: &mut ChrustApp, ui: &mut egui::Ui, actions: &mut Actions, wi
 
     if app.current_site().is_some() && !app.address_dirty {
         star_button(app, &mut child, actions);
+    }
+    if let Some(percent) = zoom_badge {
+        let (badge, _) =
+            child.allocate_exact_size(egui::vec2(42.0, 24.0), Sense::hover());
+        child
+            .painter()
+            .rect_filled(badge, Rounding::same(12.0), pal().accent.gamma_multiply(0.22));
+        child.painter().text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{percent}%"),
+            FontId::proportional(11.5),
+            pal().accent,
+        );
     }
 
     if enter {

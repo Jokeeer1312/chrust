@@ -91,6 +91,8 @@
 ||exoclick.com^
 ||exosrv.com^
 ||juicyads.com^
+||cpmstar.com^
+||instant-gaming.com/api/banner/partner/
 ||trafficjunky.net^
 ||trafficjunky.com^
 ||mookie1.com^
@@ -158,6 +160,7 @@
 ||rating.mail.ru^
 ||counter.yadro.ru^
 ||pixel.wp.com^
+||stats.wp.com^
 ||bat.bing.com^
 ||demdex.net^
 ||everesttech.net^
@@ -301,3 +304,4 @@ twitter.com##[data-testid="cellInnerDiv"]:has([data-testid="placementTracking"])
 reddit.com##shreddit-ad-post
 reddit.com##.promotedlink
 reddit.com##.promoted-post
+pivigames.blog###custom-promo-popup

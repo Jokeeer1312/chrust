@@ -1,5 +1,6 @@
 //! Aspecto: paleta, fuentes, iconos, estilo de egui e icono de la ventana.
 
+use crate::settings::UiFont;
 use eframe::egui::{
     self, Color32, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
 };
@@ -148,24 +149,25 @@ pub(crate) fn icon_or(icon: &'static str, fallback: &'static str) -> &'static st
     }
 }
 
-pub(crate) fn configure_fonts(ctx: &egui::Context) {
+pub(crate) fn configure_fonts(ctx: &egui::Context, ui_font: UiFont) {
     let mut fonts = FontDefinitions::default();
     let win_fonts = std::env::var_os("WINDIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
         .join("Fonts");
     let read = |name: &str| fs::read(win_fonts.join(name)).ok();
+    let (regular_file, semibold_file, bold_file) = ui_font.files();
 
-    // Texto principal: Segoe UI (si existe); si no, se mantiene la fuente por defecto.
-    if let Some(bytes) = read("segoeui.ttf") {
+    // Fuente principal: la elegida; si no está instalada, se usa Segoe UI.
+    if let Some(bytes) = read(regular_file).or_else(|| read("segoeui.ttf")) {
         fonts
             .font_data
-            .insert("chrust_sans".to_owned(), FontData::from_owned(bytes));
+            .insert("chrust_ui".to_owned(), FontData::from_owned(bytes));
         fonts
             .families
             .entry(FontFamily::Proportional)
             .or_default()
-            .insert(0, "chrust_sans".to_owned());
+            .insert(0, "chrust_ui".to_owned());
     }
     // Monoespaciada: Consolas.
     if let Some(bytes) = read("consola.ttf") {
@@ -185,9 +187,13 @@ pub(crate) fn configure_fonts(ctx: &egui::Context) {
         .cloned()
         .unwrap_or_default();
 
-    // Seminegrita (Segoe UI Semibold) para títulos, pestaña y contadores.
+    // La variante más gruesa de la fuente elegida para títulos y contadores.
     let mut semibold_chain = Vec::new();
-    if let Some(bytes) = read("seguisb.ttf").or_else(|| read("segoeuib.ttf")) {
+    if let Some(bytes) = read(semibold_file)
+        .or_else(|| read(bold_file))
+        .or_else(|| read("seguisb.ttf"))
+        .or_else(|| read("segoeuib.ttf"))
+    {
         fonts
             .font_data
             .insert("chrust_semibold".to_owned(), FontData::from_owned(bytes));
@@ -198,9 +204,9 @@ pub(crate) fn configure_fonts(ctx: &egui::Context) {
         .families
         .insert(font_family("semibold"), semibold_chain.clone());
 
-    // Negrita (Segoe UI Bold) para la marca y los títulos grandes.
+    // Negrita para la marca y los títulos grandes.
     let mut bold_chain = Vec::new();
-    if let Some(bytes) = read("segoeuib.ttf") {
+    if let Some(bytes) = read(bold_file).or_else(|| read("segoeuib.ttf")) {
         fonts
             .font_data
             .insert("chrust_bold".to_owned(), FontData::from_owned(bytes));
@@ -256,8 +262,8 @@ fn visuals(palette: &Palette, mut visuals: egui::Visuals) -> egui::Visuals {
     visuals
 }
 
-pub(crate) fn configure_style(ctx: &egui::Context) {
-    configure_fonts(ctx);
+pub(crate) fn configure_style(ctx: &egui::Context, ui_font: UiFont) {
+    configure_fonts(ctx, ui_font);
     ctx.set_visuals_of(egui::Theme::Dark, visuals(&DARK, egui::Visuals::dark()));
     ctx.set_visuals_of(egui::Theme::Light, visuals(&LIGHT, egui::Visuals::light()));
     ctx.all_styles_mut(|style| {

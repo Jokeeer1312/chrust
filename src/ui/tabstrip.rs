@@ -141,8 +141,8 @@ fn tab(
         egui::vec2(20.0, 20.0),
     );
     if rect.width() >= 44.0 || !show_close {
-        let x = (rect.left() + 20.0).min(rect.center().x);
-        let icon = Rect::from_center_size(egui::pos2(x, middle), egui::vec2(16.0, 16.0));
+        let x = (rect.left() + 21.0).min(rect.center().x);
+        let icon = Rect::from_center_size(egui::pos2(x, middle), egui::vec2(18.0, 18.0));
         if tab.loading && page.is_none() {
             let time = ui.input(|i| i.time);
             paint_spinner(ui, icon.center(), 6.0, pal().accent, time);

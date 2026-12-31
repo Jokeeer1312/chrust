@@ -56,6 +56,50 @@ impl Appearance {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum UiFont {
+    #[default]
+    SegoeUi,
+    Arial,
+    Tahoma,
+    Georgia,
+    Verdana,
+    Consolas,
+}
+
+impl UiFont {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::SegoeUi,
+        Self::Arial,
+        Self::Tahoma,
+        Self::Georgia,
+        Self::Verdana,
+        Self::Consolas,
+    ];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::SegoeUi => "Segoe UI",
+            Self::Arial => "Arial",
+            Self::Tahoma => "Tahoma",
+            Self::Georgia => "Georgia",
+            Self::Verdana => "Verdana",
+            Self::Consolas => "Consolas",
+        }
+    }
+
+    pub(crate) fn files(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::SegoeUi => ("segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"),
+            Self::Arial => ("arial.ttf", "arialbd.ttf", "arialbd.ttf"),
+            Self::Tahoma => ("tahoma.ttf", "tahomabd.ttf", "tahomabd.ttf"),
+            Self::Georgia => ("georgia.ttf", "georgiab.ttf", "georgiab.ttf"),
+            Self::Verdana => ("verdana.ttf", "verdanab.ttf", "verdanab.ttf"),
+            Self::Consolas => ("consola.ttf", "consolab.ttf", "consolab.ttf"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Settings {
@@ -72,6 +116,8 @@ pub(crate) struct Settings {
     pub(crate) save_passwords: bool,
     pub(crate) autofill: bool,
     pub(crate) appearance: Appearance,
+    pub(crate) ui_font: UiFont,
+    pub(crate) interface_scale: u8,
     pub(crate) bookmarks_bar: bool,
     /// Los sitios más visitados en la página de inicio.
     pub(crate) start_tiles: bool,
@@ -91,6 +137,8 @@ impl Default for Settings {
             save_passwords: true,
             autofill: true,
             appearance: Appearance::default(),
+            ui_font: UiFont::default(),
+            interface_scale: 100,
             bookmarks_bar: true,
             start_tiles: true,
             hidden_tiles: Vec::new(),
@@ -124,6 +172,8 @@ mod tests {
             home_page: "https://example.com".to_string(),
             shield_enabled: false,
             shield_exceptions: vec!["example.com".to_string()],
+            ui_font: UiFont::Georgia,
+            interface_scale: 120,
             ..Settings::default()
         };
         settings.save(&path).unwrap();
@@ -136,6 +186,8 @@ mod tests {
         let parcial: Settings = serde_json::from_str(r#"{"search_engine":"Bing"}"#).unwrap();
         assert_eq!(parcial.search_engine, SearchEngine::Bing);
         assert!(parcial.shield_enabled && parcial.bookmarks_bar && parcial.start_tiles);
+        assert_eq!(parcial.ui_font, UiFont::SegoeUi);
+        assert_eq!(parcial.interface_scale, 100);
         assert_eq!(
             Settings::load(Path::new("no-existe.json")),
             Settings::default()

@@ -14,7 +14,7 @@ use crate::engine::{
 use crate::session::{Session, SessionTab};
 use crate::settings::{Appearance, Settings};
 use crate::shortcuts::{self, Command};
-use crate::style::{app_icon, configure_style, follow_theme};
+use crate::style::{app_icon, configure_fonts, configure_style, follow_theme};
 use crate::tabs::{Tab, Tabs};
 use crate::ui::column::Column;
 use crate::ui::notice::{Link, Notice};
@@ -56,6 +56,7 @@ pub(crate) struct ChrustApp {
     pub(crate) address_dirty: bool,
     pub(crate) address_id: Option<egui::Id>,
     pub(crate) select_address: bool,
+    pub(crate) zoom_notice: Option<(u32, Instant)>,
     /// Pestaña cuya dirección está en la barra: al cambiar, se refresca.
     shown_tab: Option<u64>,
     /// Hay que llevar el teclado a la página en cuanto esté a la vista.
@@ -110,8 +111,7 @@ pub(crate) struct ChrustApp {
 
 impl ChrustApp {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        configure_style(&cc.egui_ctx);
-        // El zoom es de la página: ampliar la interfaz descuadraría el WebView2.
+        // El zoom del teclado lo controla WebView2, no la interfaz de egui.
         cc.egui_ctx
             .options_mut(|options| options.zoom_with_keyboard = false);
 
@@ -123,6 +123,9 @@ impl ChrustApp {
         let settings_path = data_root.join("settings.json");
         let session_path = data_root.join("session.json");
         let settings = Settings::load(&settings_path);
+        configure_style(&cc.egui_ctx, settings.ui_font);
+        cc.egui_ctx
+            .set_zoom_factor(settings.interface_scale.clamp(80, 140) as f32 / 100.0);
         let history = data::load(&data_root.join("history.json"));
         let bookmarks = load_bookmarks(&data_root.join("bookmarks.json"));
         let icons = Favicons::new(data_root.join("favicons"));
@@ -194,6 +197,7 @@ impl ChrustApp {
             address_dirty: false,
             address_id: None,
             select_address: false,
+            zoom_notice: None,
             shown_tab: None,
             focus_page: false,
             home_draft: settings.home_page.clone(),
@@ -297,8 +301,19 @@ impl ChrustApp {
         change(&mut self.tabs);
         if before != self.tabs.active {
             self.webview_error = None;
+            self.zoom_notice = None;
         }
         self.focus_page = true;
+    }
+
+    pub(crate) fn zoom_badge(&self) -> Option<u32> {
+        let (percent, until) = self.zoom_notice?;
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        self.factory.ctx.request_repaint_after(remaining);
+        Some(percent)
     }
 
     fn reopen_tab(&mut self) {
@@ -391,6 +406,11 @@ impl ChrustApp {
                     }
                 }
                 Event::Start(request) => self.run_start_request(request),
+                Event::Zoom(id, percent) => {
+                    if self.tabs.active().is_some_and(|tab| tab.id == id) {
+                        self.zoom_notice = Some((percent, Instant::now() + Duration::from_secs(2)));
+                    }
+                }
                 Event::Cleared(ok) => {
                     self.clear_status = Some(if ok {
                         "Datos borrados.".to_string()
@@ -597,7 +617,17 @@ impl ChrustApp {
         let shield_changed = settings.shield_enabled != self.shield.is_enabled()
             || settings.shield_exceptions != self.settings.shield_exceptions
             || settings.reject_cookies != self.settings.reject_cookies;
+        let ui_font_changed = settings.ui_font != self.settings.ui_font;
+        let interface_scale_changed = settings.interface_scale != self.settings.interface_scale;
         self.settings = settings;
+        if ui_font_changed {
+            configure_fonts(&self.factory.ctx, self.settings.ui_font);
+        }
+        if interface_scale_changed {
+            self.factory
+                .ctx
+                .set_zoom_factor(self.settings.interface_scale.clamp(80, 140) as f32 / 100.0);
+        }
         if start_changed {
             self.refresh_start_page();
         }

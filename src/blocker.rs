@@ -1521,6 +1521,41 @@ mod tests {
     }
 
     #[test]
+    fn bloquea_anuncios_detectados_en_pivigames() {
+        let b = blocker();
+        assert!(b.should_block(
+            "https://server.cpmstar.com/view.aspx?poolid=12345",
+            "https://pivigames.blog/",
+            ResourceKind::Other
+        ));
+        assert!(b.should_block(
+            "https://www.instant-gaming.com/api/banner/partner/loader.js",
+            "https://pivigames.blog/",
+            ResourceKind::Script
+        ));
+        assert!(b.should_block(
+            "https://www.instant-gaming.com/api/banner/partner/style.css",
+            "https://pivigames.blog/",
+            ResourceKind::Stylesheet
+        ));
+        assert!(b.should_block(
+            "https://stats.wp.com/e-202653.js",
+            "https://pivigames.blog/",
+            ResourceKind::Script
+        ));
+        assert!(
+            !b.should_block(
+                "https://www.instant-gaming.com/en/promo/christmas/",
+                "https://pivigames.blog/",
+                ResourceKind::Document
+            ),
+            "la regla no debe bloquear el sitio de Instant Gaming"
+        );
+        assert!(b.init_script.contains("pivigames.blog"));
+        assert!(b.init_script.contains("#custom-promo-popup"));
+    }
+
+    #[test]
     fn script_incluye_auto_rechazo_de_cookies() {
         let b = blocker();
         for needle in [

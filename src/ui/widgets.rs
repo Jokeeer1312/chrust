@@ -153,7 +153,10 @@ pub(crate) fn paint_favicon(ui: &egui::Ui, icons: &Favicons, url: &str, rect: Re
 
 pub(crate) fn paint_texture(ui: &egui::Ui, texture: &egui::TextureHandle, rect: Rect) {
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+    let size = texture.size_vec2();
+    let scale = (rect.width() / size.x).min(rect.height() / size.y);
+    let fitted = Rect::from_center_size(rect.center(), size * scale);
+    ui.painter().image(texture.id(), fitted, uv, Color32::WHITE);
 }
 
 fn paint_letter(ui: &egui::Ui, url: &str, rect: Rect) {

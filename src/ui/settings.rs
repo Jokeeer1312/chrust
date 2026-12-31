@@ -9,7 +9,7 @@ use super::widgets::{button, paint_favicon, paint_texture, segmented, text_field
 use super::Actions;
 use crate::app::ChrustApp;
 use crate::profile::ClearOptions;
-use crate::settings::{Appearance, SearchEngine, Settings};
+use crate::settings::{Appearance, SearchEngine, Settings, UiFont};
 use crate::style::*;
 use crate::updates::Status;
 use crate::system;
@@ -96,6 +96,42 @@ fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
             let options = Appearance::ALL.map(|option| (option, option.name()));
             segmented(ui, &mut settings.appearance, options);
         });
+        divider(ui);
+        control_row(
+            ui,
+            "Fuente de Chrust",
+            "Cambia la interfaz, no las páginas web.",
+            190.0,
+            |ui| {
+                egui::ComboBox::from_id_salt("ui_font")
+                    .selected_text(settings.ui_font.name())
+                    .show_ui(ui, |ui| {
+                        for font in UiFont::ALL {
+                            ui.selectable_value(&mut settings.ui_font, font, font.name());
+                        }
+                    });
+            },
+        );
+        divider(ui);
+        control_row(
+            ui,
+            "Escala de la interfaz",
+            "Ajusta el tamaño de menús, pestañas y controles.",
+            210.0,
+            |ui| {
+                egui::ComboBox::from_id_salt("interface_scale")
+                    .selected_text(format!("{}%", settings.interface_scale))
+                    .show_ui(ui, |ui| {
+                        for scale in [80, 90, 100, 110, 120, 130, 140] {
+                            ui.selectable_value(
+                                &mut settings.interface_scale,
+                                scale,
+                                format!("{scale}%"),
+                            );
+                        }
+                    });
+            },
+        );
         divider(ui);
         switch_row(
             ui,

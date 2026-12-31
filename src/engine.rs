@@ -34,7 +34,7 @@ use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
     FaviconChangedEventHandler, GetFaviconCompletedHandler, WebMessageReceivedEventHandler,
     WebResourceRequestedEventHandler,
-    WindowCloseRequestedEventHandler,
+    WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -127,6 +127,8 @@ pub(crate) enum Event {
     Favicon(u64, String, Vec<u8>),
     /// Lo que se ha pulsado en la página de inicio de Chrust.
     Start(StartRequest),
+    /// El zoom de una pestaña ha cambiado.
+    Zoom(u64, u32),
     /// WebView2 ha terminado de borrar datos.
     Cleared(bool),
 }
@@ -545,6 +547,19 @@ fn install_window_events(webview: &WebView, factory: &Rc<Factory>, id: u64) -> R
         Ok(())
     }));
 
+    let zoom_factory = factory.clone();
+    let zoom_handler = ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+        let Some(controller) = controller else {
+            return Ok(());
+        };
+        let mut factor = 1.0;
+        unsafe {
+            controller.ZoomFactor(&mut factor)?;
+        }
+        zoom_factory.send(Event::Zoom(id, (factor * 100.0).round() as u32));
+        Ok(())
+    }));
+
     let mut token: i64 = 0;
     unsafe {
         webview
@@ -554,6 +569,10 @@ fn install_window_events(webview: &WebView, factory: &Rc<Factory>, id: u64) -> R
         webview
             .webview()
             .add_WindowCloseRequested(&close_handler, &mut token)
+            .map_err(|err| format!("{err}"))?;
+        webview
+            .controller()
+            .add_ZoomFactorChanged(&zoom_handler, &mut token)
             .map_err(|err| format!("{err}"))?;
     }
     Ok(())
